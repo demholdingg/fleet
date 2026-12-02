@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    image: fleet-monitor:latest
+    container_name: fleet-monitor-app
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    # Tidak ada port yang dibuka ke host: akses publik hanya lewat Cloudflare Tunnel.
+    # Untuk uji lokal, jalankan: docker compose -f docker-compose.yml -f docker-compose.local.yml up
+    expose:
+      - "3000"
+    networks:
+      - internal
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: fleet-monitor-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # Token dari Cloudflare Zero Trust > Networks > Tunnels (lihat DEPLOY.md)
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - internal
+
+networks:
+  internal:

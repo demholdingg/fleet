@@ -1,0 +1,17 @@
+# OPSIONAL: tunnel yang dikelola lokal (bukan token). Cara default memakai TUNNEL_TOKEN
+# dan mengatur hostname di dashboard Cloudflare, jadi file ini tidak wajib.
+#
+# Pemakaian:
+#   cloudflared tunnel login
+#   cloudflared tunnel create fleet-monitor        # menghasilkan <TUNNEL-ID>.json
+#   cloudflared tunnel route dns fleet-monitor armada.contoh.com
+#   salin file ini ke cloudflared/config.yml dan <TUNNEL-ID>.json ke cloudflared/
+#   lalu ganti command service cloudflared menjadi: tunnel --config /etc/cloudflared/config.yml run
+#   dan mount ./cloudflared:/etc/cloudflared:ro
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: armada.contoh.com
+    service: http://app:3000
+  - service: http_status:404
