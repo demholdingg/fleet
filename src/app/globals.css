@@ -4,42 +4,78 @@
 
 @layer base {
   :root {
-    --background: 210 20% 97%;
-    --foreground: 215 28% 14%;
-    --card: 0 0% 100%;
-    --card-foreground: 215 28% 14%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 215 28% 14%;
-    --primary: 192 76% 24%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 18% 92%;
-    --secondary-foreground: 215 28% 20%;
-    --destructive: 4 72% 42%;
-    --destructive-foreground: 0 0% 100%;
-    --muted: 210 18% 93%;
-    --muted-foreground: 215 12% 42%;
-    --accent: 192 40% 92%;
-    --accent-foreground: 192 76% 20%;
-    --border: 214 18% 88%;
-    --input: 214 18% 84%;
-    --ring: 192 76% 30%;
-    --danger: 4 72% 42%;
-    --danger-soft: 4 80% 95%;
-    --warn: 32 90% 34%;
-    --warn-soft: 40 95% 92%;
-    --good: 152 60% 27%;
-    --good-soft: 152 50% 92%;
+    --lightningcss-light: initial;
+    --lightningcss-dark: ;
+    color-scheme: light;
+
+    --bg: #eaf5fc;
+    --card: #f7fbfe;
+    --text: #153047;
+    --muted: #e5f1f8;
+    --line: #cfe3f0;
+    --accent: #dff2fc;
+    --accent-dark: #0369a1;
+    --accent-soft: #e0f2fe;
+    --ok: #087a55;
+    --ok-bg: #e4f7ef;
+    --warn: #9a5a08;
+    --warn-bg: #fff4db;
+    --bad: #b4233b;
+    --bad-bg: #fff0f1;
+    --info: #245caa;
+    --info-bg: #eaf3ff;
+    --shadow-sm: 0 2px 8px #1720330a;
+    --shadow-md: 0 12px 32px #17203312;
+
+    --background: #eaf5fc;
+    --foreground: #153047;
+    --card-foreground: #153047;
+    --popover: #f7fbfe;
+    --popover-foreground: #153047;
+    --primary: #0284c7;
+    --primary-foreground: #fff;
+    --secondary: #dff0fa;
+    --secondary-foreground: #164e70;
+    --muted-foreground: #58758a;
+    --accent-foreground: #0369a1;
+    --destructive: #b4233b;
+    --destructive-foreground: #fff;
+    --border: #cfe3f0;
+    --input: #bfd9e9;
+    --ring: #38bdf8;
+
+    --chart-1: #d4d4d4;
+    --chart-2: #737373;
+    --chart-3: #525252;
+    --chart-4: #404040;
+    --chart-5: #262626;
+    --radius: .625rem;
+
+    --sidebar: #102b40;
+    --sidebar-foreground: #e3f2fb;
+    --sidebar-primary: #38bdf8;
+    --sidebar-primary-foreground: #082f49;
+    --sidebar-accent: #1b4058;
+    --sidebar-accent-foreground: #e0f2fe;
+    --sidebar-border: #25465e;
+    --sidebar-ring: #38bdf8;
+
+    --danger: #b4233b;
+    --danger-soft: #fff0f1;
+    --warn-soft: #fff4db;
+    --good: #087a55;
+    --good-soft: #e4f7ef;
   }
   * { @apply border-border; }
   body { @apply bg-background text-foreground antialiased; }
 }
 
 .bg-canvas {
-  background-color: hsl(210 25% 97%);
+  background-color: var(--background);
   background-image:
     radial-gradient(ellipse 75% 45% at 10% -5%, hsla(192, 76%, 40%, 0.10), transparent 70%),
     radial-gradient(ellipse 60% 45% at 95% 5%, hsla(210, 80%, 58%, 0.08), transparent 65%),
     radial-gradient(ellipse 50% 40% at 80% 95%, hsla(175, 65%, 45%, 0.06), transparent 65%),
-    radial-gradient(hsl(215 20% 80% / 0.55) 1px, transparent 1px);
+    radial-gradient(rgb(207 227 240 / 0.55) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
 }
