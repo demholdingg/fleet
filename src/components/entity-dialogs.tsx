@@ -5,11 +5,12 @@ import { toast } from "sonner";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { EvidenceUploadField, useEvidenceDraft } from "@/components/evidence-field";
 import { FormDialog, VehicleSelect, useForm } from "@/components/form-dialog";
 import { useFleet } from "@/lib/store";
 import {
-  DOC_TYPES, EXPENSE_CATEGORIES, INCIDENT_TYPES,
-  type Contract, type DocType, type Expense, type ExpenseCategory, type IncidentType, type VehicleDocument,
+  DEFAULT_EXPENSE_CATEGORY, DOC_TYPES, EXPENSE_CATEGORIES, INCIDENT_TYPES,
+  type Contract, type DocType, type Expense, type ExpenseCategory, type Incident, type IncidentType, type VehicleDocument,
 } from "@/lib/types";
 import { toISODate } from "@/lib/utils";
 
@@ -44,10 +45,10 @@ export function ContractDialog({ trigger, contract }: { trigger: ReactNode; cont
           start: f.start, end: f.end, monthlyRate: Number(f.monthlyRate), kmLimit: Number(f.kmLimit),
         };
         if (contract) {
-          updateContract(contract.id, payload);
+          if (!(await updateContract(contract.id, payload))) return false;
           toast.success(`Kontrak ${payload.contractNo} berhasil diperbarui.`);
         } else {
-          addContract(payload);
+          if (!(await addContract(payload))) return false;
           toast.success(`Kontrak ${payload.contractNo} berhasil disimpan.`);
         }
       }}
@@ -66,6 +67,7 @@ export function ContractDialog({ trigger, contract }: { trigger: ReactNode; cont
 export function DocumentDialog({ trigger, doc }: { trigger: ReactNode; doc?: VehicleDocument }) {
   const { addDocument, updateDocument } = useFleet();
   const isEdit = !!doc;
+  const draft = useEvidenceDraft(doc?.evidenceIds);
   const { f, bind, bindValue, reset } = useForm(() => ({
     vehicleId: doc?.vehicleId ?? "",
     type: doc?.type ?? "KIR",
@@ -79,22 +81,24 @@ export function DocumentDialog({ trigger, doc }: { trigger: ReactNode; doc?: Veh
       trigger={trigger}
       title={isEdit ? `Edit dokumen ${doc.type}` : "Tambah dokumen"}
       submitLabel={isEdit ? "Simpan perubahan" : "Simpan dokumen"}
-      onOpen={reset}
+      onOpen={() => { reset(); draft.reset(doc?.evidenceIds); }}
       description="Saat dokumen diperpanjang, tambahkan dokumen baru. Yang masa berlakunya paling akhir yang dipakai untuk pengingat."
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!f.vehicleId) {
           toast.error("Pilih kendaraan terlebih dahulu.");
           return false;
         }
+        let evidenceIds: string[] | undefined;
+        try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return false; }
         const payload = {
           vehicleId: f.vehicleId, type: f.type as DocType, number: f.number.trim(),
-          holder: f.holder.trim(), expiry: f.expiry, link: f.link.trim(),
+          holder: f.holder.trim(), expiry: f.expiry, link: f.link.trim(), evidenceIds,
         };
         if (doc) {
-          updateDocument(doc.id, payload);
+          if (!(await updateDocument(doc.id, payload))) return false;
           toast.success(`Dokumen ${payload.type} berhasil diperbarui.`);
         } else {
-          addDocument(payload);
+          if (!(await addDocument(payload))) return false;
           toast.success(`Dokumen ${payload.type} berhasil ditambahkan.`);
         }
       }}
@@ -112,29 +116,48 @@ export function DocumentDialog({ trigger, doc }: { trigger: ReactNode; doc?: Veh
       <Field label="Tautan scan (opsional)" className="col-span-2">
         <Input type="url" placeholder="https://drive.google.com/…" {...bind("link")} />
       </Field>
+      <EvidenceUploadField draft={draft} label="Foto / scan dokumen (opsional)" className="col-span-2" />
     </FormDialog>
   );
 }
 
-export function IncidentDialog({ trigger }: { trigger: ReactNode }) {
-  const { addIncident } = useFleet();
+export function IncidentDialog({ trigger, incident }: { trigger: ReactNode; incident?: Incident }) {
+  const { addIncident, updateIncident } = useFleet();
+  const isEdit = !!incident;
+  const draft = useEvidenceDraft(incident?.evidenceIds);
   const { f, bind, bindValue, reset } = useForm(() => ({
-    vehicleId: "", date: today(), type: "Kerusakan", description: "", cost: "0", claim: "Tidak",
+    vehicleId: incident?.vehicleId ?? "",
+    date: incident?.date ?? today(),
+    type: incident?.type ?? "Kerusakan",
+    description: incident?.description ?? "",
+    cost: incident ? String(incident.cost) : "0",
+    claim: incident?.insuranceClaim ? "Ya" : "Tidak",
   }));
   return (
     <FormDialog
-      trigger={trigger} title="Lapor insiden" submitLabel="Simpan laporan" onOpen={reset}
+      trigger={trigger}
+      title={isEdit ? "Edit insiden & evidence" : "Lapor insiden"}
+      submitLabel={isEdit ? "Simpan perubahan" : "Simpan laporan"}
+      onOpen={() => { reset(); draft.reset(incident?.evidenceIds); }}
       description="Status awal selalu Dilaporkan. Ubah statusnya dari tabel saat penanganan berjalan."
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!f.vehicleId) {
           toast.error("Pilih kendaraan terlebih dahulu.");
           return false;
         }
-        addIncident({
+        let evidenceIds: string[] | undefined;
+        try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return false; }
+        const payload = {
           vehicleId: f.vehicleId, date: f.date, type: f.type as IncidentType, description: f.description.trim(),
-          cost: Number(f.cost || 0), insuranceClaim: f.claim === "Ya",
-        });
-        toast.success(`Laporan insiden (${f.type}) tersimpan.`);
+          cost: Number(f.cost || 0), insuranceClaim: f.claim === "Ya", evidenceIds,
+        };
+        if (incident) {
+          if (!(await updateIncident(incident.id, payload))) return false;
+          toast.success(`Laporan insiden (${f.type}) diperbarui.`);
+        } else {
+          if (!(await addIncident(payload))) return false;
+          toast.success(`Laporan insiden (${f.type}) tersimpan.`);
+        }
       }}
     >
       <Field label="Kendaraan" className="col-span-2"><VehicleSelect {...bindValue("vehicleId")} /></Field>
@@ -156,6 +179,7 @@ export function IncidentDialog({ trigger }: { trigger: ReactNode }) {
           </SelectContent>
         </Select>
       </Field>
+      <EvidenceUploadField draft={draft} label="Foto kejadian / perbaikan (opsional)" className="col-span-2" />
     </FormDialog>
   );
 }
@@ -163,10 +187,11 @@ export function IncidentDialog({ trigger }: { trigger: ReactNode }) {
 export function ExpenseDialog({ trigger, expense }: { trigger: ReactNode; expense?: Expense }) {
   const { addExpense, updateExpense } = useFleet();
   const isEdit = !!expense;
+  const draft = useEvidenceDraft(expense?.evidenceIds);
   const { f, bind, bindValue, reset } = useForm(() => ({
     vehicleId: expense?.vehicleId ?? "",
     date: expense?.date ?? today(),
-    category: expense?.category ?? "BBM / Operasional",
+    category: expense?.category ?? DEFAULT_EXPENSE_CATEGORY,
     km: expense?.km ? String(expense.km) : "",
     amount: expense ? String(expense.amount) : "",
     notes: expense?.notes ?? "",
@@ -176,22 +201,24 @@ export function ExpenseDialog({ trigger, expense }: { trigger: ReactNode; expens
       trigger={trigger}
       title={isEdit ? "Edit catatan biaya" : "Catat biaya"}
       submitLabel={isEdit ? "Simpan perubahan" : "Simpan biaya"}
-      onOpen={reset}
+      onOpen={() => { reset(); draft.reset(expense?.evidenceIds); }}
       description="Untuk biaya servis berkala, gunakan menu Servis. Di sini untuk BBM, ban, sparepart, dan biaya lain."
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!f.vehicleId) {
           toast.error("Pilih kendaraan terlebih dahulu.");
           return false;
         }
+        let evidenceIds: string[] | undefined;
+        try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return false; }
         const payload = {
           vehicleId: f.vehicleId, date: f.date, category: f.category as ExpenseCategory,
-          km: Number(f.km || 0), amount: Number(f.amount), notes: f.notes.trim(),
+          km: Number(f.km || 0), amount: Number(f.amount), notes: f.notes.trim(), evidenceIds,
         };
         if (expense) {
-          updateExpense(expense.id, payload);
+          if (!(await updateExpense(expense.id, payload))) return false;
           toast.success("Catatan biaya berhasil diperbarui.");
         } else {
-          addExpense(payload);
+          if (!(await addExpense(payload))) return false;
           toast.success("Catatan biaya berhasil disimpan.");
         }
       }}
@@ -207,6 +234,7 @@ export function ExpenseDialog({ trigger, expense }: { trigger: ReactNode; expens
       <Field label="Jumlah (Rp)"><Input required type="number" min={1} {...bind("amount")} /></Field>
       <Field label="Odometer (km, opsional)"><Input type="number" min={0} {...bind("km")} /></Field>
       <Field label="Catatan" className="col-span-2"><Input {...bind("notes")} /></Field>
+      <EvidenceUploadField draft={draft} label="Foto struk / nota (opsional)" className="col-span-2" />
     </FormDialog>
   );
 }

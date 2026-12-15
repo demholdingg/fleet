@@ -50,3 +50,7 @@ export function downloadCSV(filename: string, rows: (string | number)[][]) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** Pecahan (0..1) menjadi persen berformat Indonesia, mis. 0.125 -> "12,5%". */
+export const formatPct = (f: number) =>
+  new Intl.NumberFormat("id-ID", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(f);

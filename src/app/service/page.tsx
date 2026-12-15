@@ -5,10 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteButton } from "@/components/delete-button";
+import { EvidenceBadges } from "@/components/evidence-field";
 import { FilterSelect } from "@/components/filter-select";
 import { ServiceDialog } from "@/components/service-dialog";
 import { ServiceBadge } from "@/components/status-badges";
 import { TablePagination } from "@/components/table-pagination";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { levelRank, serviceReminder } from "@/lib/reminder";
 import { useFleet } from "@/lib/store";
-import { CITIES } from "@/lib/types";
+import { CITIES, WORKSHOP_TYPES } from "@/lib/types";
 import { formatDate, formatNumber, formatRupiah } from "@/lib/utils";
 
 const PAGE = 50;
@@ -24,6 +26,7 @@ const PAGE = 50;
 export default function ServicePage() {
   const { vehicles, services, deleteService } = useFleet();
   const [city, setCity] = useState("");
+  const [workshopType, setWorkshopType] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
 
@@ -45,6 +48,7 @@ export default function ServicePage() {
       .filter((s) => {
         const v = byId.get(s.vehicleId);
         if (city && v?.city !== city) return false;
+        if (workshopType && (s.workshopType ?? "") !== workshopType) return false;
         if (!q) return true;
         return (
           (v && [v.plate, v.model, v.city].some((x) => x.toLowerCase().includes(q))) ||
@@ -53,9 +57,9 @@ export default function ServicePage() {
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [services, byId, city, query]);
+  }, [services, byId, city, workshopType, query]);
 
-  useEffect(() => setPage(0), [city, query]);
+  useEffect(() => setPage(0), [city, workshopType, query]);
   const pages = Math.max(1, Math.ceil(history.length / PAGE));
   const historyView = history.slice(page * PAGE, page * PAGE + PAGE);
 
@@ -139,14 +143,24 @@ export default function ServicePage() {
                   {formatNumber(history.length)} catatan ditemukan. Klik nomor polisi untuk riwayat lengkap kendaraan.
                 </CardDescription>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="pl-9"
-                  placeholder="Cari nopol, bengkel, catatan…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+              <div className="flex flex-wrap gap-2">
+                <FilterSelect
+                  className="w-40"
+                  value={workshopType}
+                  onValueChange={setWorkshopType}
+                  allLabel="Semua bengkel"
+                  options={WORKSHOP_TYPES}
+                  ariaLabel="Filter tipe bengkel"
                 />
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Cari nopol, bengkel, catatan…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -161,13 +175,14 @@ export default function ServicePage() {
                     <TableHead>Bengkel</TableHead>
                     <TableHead className="text-right">Biaya</TableHead>
                     <TableHead>Catatan</TableHead>
+                    <TableHead>Evidence</TableHead>
                     <TableHead><span className="sr-only">Aksi</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {historyView.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
                         {services.length === 0
                           ? "Belum ada riwayat. Klik “Catat servis” setelah kendaraan selesai diservis."
                           : "Tidak ada riwayat servis yang cocok dengan pencarian."}
@@ -185,9 +200,17 @@ export default function ServicePage() {
                         <TableCell>{v?.city ?? "-"}</TableCell>
                         <TableCell>{s.kind ?? "-"}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatNumber(s.km)} km</TableCell>
-                        <TableCell>{s.workshop}</TableCell>
+                        <TableCell>
+                          <div>{s.workshop}</div>
+                          {s.workshopType && (
+                            <Badge variant={s.workshopType === "Rekanan" ? "good" : "neutral"} className="mt-1">
+                              {s.workshopType}
+                            </Badge>
+                          )}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">{formatRupiah(s.cost)}</TableCell>
                         <TableCell className="max-w-56 truncate text-muted-foreground">{s.notes}</TableCell>
+                        <TableCell><EvidenceBadges ids={s.evidenceIds} title={`Evidence servis ${v?.plate ?? ""}`} /></TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-1">
                             <ServiceDialog
@@ -201,8 +224,8 @@ export default function ServicePage() {
                             <DeleteButton
                               title="Hapus riwayat servis?"
                               description={`Catatan servis ${v?.plate ?? ""} tanggal ${formatDate(s.date)} akan dihapus.`}
-                              onConfirm={() => {
-                                deleteService(s.id);
+                              onConfirm={async () => {
+                                if (!(await deleteService(s.id))) return;
                                 toast.success("Riwayat servis dihapus.");
                               }}
                             />

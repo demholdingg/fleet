@@ -1,13 +1,16 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext, useCallback, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction,
+} from "react";
+import { toast } from "sonner";
 import type {
-  AuditEntry, Contract, Expense, Incident, IncidentStatus, QualityReport, ServiceRecord, Vehicle, VehicleDocument,
+  AuditEntry, Contract, Expense, Incident, IncidentStatus, OdometerLog, ServiceRecord, Vehicle, VehicleDocument,
 } from "./types";
 import { toISODate } from "./utils";
 
-const KEY = "fleet-monitor-v3"; // v3: data perusahaan (proyek P2B/MMU, aturan servis per kategori)
 const ACTOR_KEY = "fleet-monitor-actor";
+const REFRESH_MS = 60_000;
 
 interface Data {
   vehicles: Vehicle[];
@@ -16,266 +19,234 @@ interface Data {
   documents: VehicleDocument[];
   incidents: Incident[];
   expenses: Expense[];
+  odometerLogs: OdometerLog[];
   audit: AuditEntry[];
-  quality: QualityReport | null;
 }
 
-/** Muat data perusahaan hasil konversi Excel (public/data/armada.json). */
-async function fetchCompany(): Promise<Partial<Data>> {
-  const res = await fetch("/data/armada.json", { cache: "no-store" });
-  if (!res.ok) throw new Error("armada.json tidak ditemukan");
-  const j = await res.json();
-  const vid = (plate: string) => "v" + plate.replace(/\s/g, "");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const link = (arr: any[], prefix: string) =>
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    arr.map(({ plate, ...rest }, i) => ({ ...rest, id: `${prefix}${i}`, vehicleId: vid(plate) }));
-  return {
-    vehicles: j.vehicles, services: link(j.services, "s"), contracts: link(j.contracts, "c"),
-    documents: link(j.documents, "d"), expenses: link(j.expenses, "e"),
-    incidents: link(j.incidents, "i").map((i) => ({ ...i, status: "Dilaporkan" })),
-    audit: [], quality: j.quality,
-  } as Partial<Data>;
-}
+export type ImportedData = Partial<{
+  vehicles: Omit<Vehicle, "id">[];
+  services: Omit<ServiceRecord, "id">[];
+  contracts: Omit<Contract, "id">[];
+  documents: Omit<VehicleDocument, "id">[];
+  incidents: Omit<Incident, "id">[];
+  expenses: Omit<Expense, "id">[];
+}>;
+
+export interface CurrentUser { email: string; name: string; role: "admin" | "viewer" }
 
 interface Store extends Data {
   ready: boolean;
+  loadError: string | null;
+  reload: () => Promise<void>;
+  user: CurrentUser | null;
   actor: string;
   setActor: (name: string) => void;
-  addVehicle: (v: Omit<Vehicle, "id">) => void;
-  updateVehicle: (id: string, v: Omit<Vehicle, "id">) => void;
-  deleteVehicle: (id: string) => void;
-  updateOdometer: (id: string, km: number) => void;
-  addService: (s: Omit<ServiceRecord, "id">) => void;
-  updateService: (id: string, s: Omit<ServiceRecord, "id">) => void;
-  deleteService: (id: string) => void;
-  addContract: (c: Omit<Contract, "id">) => void;
-  updateContract: (id: string, c: Omit<Contract, "id">) => void;
-  deleteContract: (id: string) => void;
-  addDocument: (d: Omit<VehicleDocument, "id">) => void;
-  updateDocument: (id: string, d: Omit<VehicleDocument, "id">) => void;
-  deleteDocument: (id: string) => void;
-  addIncident: (i: Omit<Incident, "id" | "status" | "resolvedDate">) => void;
-  updateIncidentStatus: (id: string, status: IncidentStatus) => void;
-  deleteIncident: (id: string) => void;
-  addExpense: (e: Omit<Expense, "id">) => void;
-  updateExpense: (id: string, e: Omit<Expense, "id">) => void;
-  deleteExpense: (id: string) => void;
-  clearAll: () => void;
-  importCompany: () => Promise<void>;
+  addVehicle: (v: Omit<Vehicle, "id">) => Promise<boolean>;
+  updateVehicle: (id: string, v: Omit<Vehicle, "id">) => Promise<boolean>;
+  deleteVehicle: (id: string) => Promise<boolean>;
+  updateOdometer: (id: string, km: number, opts?: { evidenceIds?: string[]; notes?: string }) => Promise<boolean>;
+  addService: (s: Omit<ServiceRecord, "id">) => Promise<boolean>;
+  updateService: (id: string, s: Omit<ServiceRecord, "id">) => Promise<boolean>;
+  deleteService: (id: string) => Promise<boolean>;
+  addContract: (c: Omit<Contract, "id">) => Promise<boolean>;
+  updateContract: (id: string, c: Omit<Contract, "id">) => Promise<boolean>;
+  deleteContract: (id: string) => Promise<boolean>;
+  addDocument: (d: Omit<VehicleDocument, "id">) => Promise<boolean>;
+  updateDocument: (id: string, d: Omit<VehicleDocument, "id">) => Promise<boolean>;
+  deleteDocument: (id: string) => Promise<boolean>;
+  addIncident: (i: Omit<Incident, "id" | "status" | "resolvedDate">) => Promise<boolean>;
+  updateIncident: (id: string, i: Omit<Incident, "id" | "status" | "resolvedDate">) => Promise<boolean>;
+  updateIncidentStatus: (id: string, status: IncidentStatus) => Promise<boolean>;
+  deleteIncident: (id: string) => Promise<boolean>;
+  addExpense: (e: Omit<Expense, "id">) => Promise<boolean>;
+  updateExpense: (id: string, e: Omit<Expense, "id">) => Promise<boolean>;
+  deleteExpense: (id: string) => Promise<boolean>;
+  importData: (data: ImportedData) => Promise<void>;
+  clearAll: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
-const uid = () => Math.random().toString(36).slice(2, 10);
 
-function syncVehicleLatestService(v: Vehicle, list: ServiceRecord[]): Vehicle {
-  const own = list.filter((s) => s.vehicleId === v.id && s.date).sort((a, b) => a.date.localeCompare(b.date) || a.km - b.km);
-  const latest = own.at(-1);
-  if (!latest) return { ...v, lastServiceDate: "", lastServiceKm: 0 };
-  return {
-    ...v,
-    lastServiceDate: latest.date,
-    lastServiceKm: latest.km,
-    odometer: Math.max(v.odometer, latest.km),
-  };
+class ApiError extends Error {}
+
+/** Panggil API server. Mengembalikan JSON, atau melempar ApiError berisi pesan yang bisa ditampilkan. */
+async function api<T>(path: string, init: { method?: string; body?: unknown; actor?: string } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        "X-Requested-With": "fleet",
+        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(init.actor ? { "X-Actor-Name": encodeURIComponent(init.actor) } : {}),
+      },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("Tidak bisa terhubung ke server. Periksa koneksi internet Anda.");
+  }
+  const json = (await res.json().catch(() => null)) as { error?: string } | null;
+  if (!res.ok) throw new ApiError(json?.error ?? `Permintaan gagal (${res.status}).`);
+  return json as T;
 }
+
+type Snapshot = Data & { user: CurrentUser };
+
+const upsert = <T extends { id: string }>(list: T[], item: T) =>
+  list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [item, ...list];
 
 export function FleetProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [actor, setActorState] = useState("");
+  const actorRef = useRef("");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [documents, setDocuments] = useState<VehicleDocument[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [odometerLogs, setOdometerLogs] = useState<OdometerLog[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const [quality, setQuality] = useState<QualityReport | null>(null);
 
-  const apply = useCallback((p: Partial<Data>) => {
-    setVehicles(p.vehicles ?? []);
-    setServices(p.services ?? []);
-    setContracts(p.contracts ?? []);
-    setDocuments(p.documents ?? []);
-    setIncidents(p.incidents ?? []);
-    setExpenses(p.expenses ?? []);
-    setAudit(p.audit ?? []);
-    setQuality(p.quality ?? null);
+  const apply = useCallback((s: Data) => {
+    setVehicles(s.vehicles);
+    setServices(s.services);
+    setContracts(s.contracts);
+    setDocuments(s.documents);
+    setIncidents(s.incidents);
+    setExpenses(s.expenses);
+    setOdometerLogs(s.odometerLogs);
+    setAudit(s.audit);
   }, []);
 
-  const clearAll = useCallback(() => {
-    apply({});
-  }, [apply]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setActorState(localStorage.getItem(ACTOR_KEY) ?? "");
-        const raw = localStorage.getItem(KEY);
-        if (raw) apply(JSON.parse(raw));
-        else {
-          try { apply(await fetchCompany()); } catch { apply({}); }
-        }
-      } catch {
-        apply({});
-      }
-      setReady(true);
-    })();
-  }, [apply]);
-
-  useEffect(() => {
-    if (!ready) return;
+  const reload = useCallback(async () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ vehicles, services, contracts, documents, incidents, expenses, audit, quality }));
+      const snap = await api<Snapshot>("/snapshot", { actor: actorRef.current });
+      apply(snap);
+      setUser(snap.user);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "Gagal memuat data.");
+    } finally {
+      setReady(true);
+    }
+  }, [apply]);
+
+  // Muat data saat dibuka, lalu segarkan berkala dan saat tab kembali aktif agar perubahan pengguna lain terlihat
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(ACTOR_KEY) ?? "";
+      actorRef.current = saved;
+      setActorState(saved);
     } catch {}
-  }, [vehicles, services, contracts, documents, incidents, expenses, audit, quality, ready]);
+    void reload();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void reload(); }, REFRESH_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void reload(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [reload]);
 
   const setActor = (name: string) => {
+    actorRef.current = name;
     setActorState(name);
     try { localStorage.setItem(ACTOR_KEY, name); } catch {}
   };
 
-  const plateOf = (id: string) => vehicles.find((v) => v.id === id)?.plate ?? "-";
-  const log = (action: string, detail: string) =>
-    setAudit((p) =>
-      [{ id: uid(), at: new Date().toISOString(), actor: actor.trim() || "Tanpa nama", action, detail }, ...p].slice(0, 300),
+  /** Jalankan satu perubahan ke server. Galat ditampilkan sebagai toast dan data tidak berubah. */
+  const run = async <T,>(call: Promise<T>, onOk: (r: T) => void): Promise<boolean> => {
+    try {
+      onOk(await call);
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Perubahan gagal disimpan.");
+      return false;
+    }
+  };
+
+  const send = <T,>(method: string, path: string, body?: unknown) => api<T>(path, { method, body, actor: actorRef.current });
+
+  const pushAudit = (a?: AuditEntry) => { if (a) setAudit((p) => [a, ...p].slice(0, 300)); };
+  const mergeVehicles = (vs?: Vehicle[]) => {
+    if (!vs?.length) return;
+    setVehicles((p) => vs.reduce((acc, v) => upsert(acc, v), p));
+  };
+
+  type ItemResult<T> = { item: T; vehicles?: Vehicle[]; audit?: AuditEntry };
+
+  const addVehicle: Store["addVehicle"] = (v) => run(send<ItemResult<Vehicle>>("POST", "/vehicles", v), (r) => {
+    setVehicles((p) => upsert(p, r.item)); pushAudit(r.audit);
+  });
+  const updateVehicle: Store["updateVehicle"] = (id, v) => run(send<ItemResult<Vehicle>>("PUT", `/vehicles/${id}`, v), (r) => {
+    setVehicles((p) => upsert(p, r.item)); pushAudit(r.audit);
+  });
+  const deleteVehicle: Store["deleteVehicle"] = (id) => run(send<{ audit?: AuditEntry }>("DELETE", `/vehicles/${id}`), (r) => {
+    setVehicles((p) => p.filter((x) => x.id !== id));
+    setServices((p) => p.filter((x) => x.vehicleId !== id));
+    setContracts((p) => p.filter((x) => x.vehicleId !== id));
+    setDocuments((p) => p.filter((x) => x.vehicleId !== id));
+    setIncidents((p) => p.filter((x) => x.vehicleId !== id));
+    setExpenses((p) => p.filter((x) => x.vehicleId !== id));
+    setOdometerLogs((p) => p.filter((x) => x.vehicleId !== id));
+    pushAudit(r.audit);
+  });
+
+  const updateOdometer: Store["updateOdometer"] = (id, km, opts) =>
+    run(
+      send<{ log?: OdometerLog; vehicles?: Vehicle[]; audit?: AuditEntry }>("POST", `/vehicles/${id}/odometer`, {
+        km, date: toISODate(new Date()), notes: opts?.notes ?? "", evidenceIds: opts?.evidenceIds ?? [],
+      }),
+      (r) => { if (r.log) setOdometerLogs((p) => upsert(p, r.log as OdometerLog)); mergeVehicles(r.vehicles); pushAudit(r.audit); },
     );
 
-  const importCompany = async () => {
-    apply(await fetchCompany());
+  // ---- entitas turunan: pola sama (item + kendaraan yang ikut berubah + audit)
+  function childActions<T extends { id: string }>(path: string, set: Dispatch<SetStateAction<T[]>>) {
+    const afterSave = (r: ItemResult<T>) => { set((p) => upsert(p, r.item)); mergeVehicles(r.vehicles); pushAudit(r.audit); };
+    return {
+      add: (body: unknown) => run(send<ItemResult<T>>("POST", path, body), afterSave),
+      update: (id: string, body: unknown) => run(send<ItemResult<T>>("PUT", `${path}/${id}`, body), afterSave),
+      remove: (id: string) =>
+        run(send<{ vehicles?: Vehicle[]; audit?: AuditEntry }>("DELETE", `${path}/${id}`), (r) => {
+          set((p) => p.filter((x) => x.id !== id)); mergeVehicles(r.vehicles); pushAudit(r.audit);
+        }),
+    };
+  }
+
+  const svc = childActions<ServiceRecord>("/services", setServices);
+  const ktr = childActions<Contract>("/contracts", setContracts);
+  const doc = childActions<VehicleDocument>("/documents", setDocuments);
+  const inc = childActions<Incident>("/incidents", setIncidents);
+  const exp = childActions<Expense>("/expenses", setExpenses);
+
+  const updateIncidentStatus: Store["updateIncidentStatus"] = (id, status) =>
+    run(send<{ item: Incident; audit?: AuditEntry }>("PUT", `/incidents/${id}/status`, { status, today: toISODate(new Date()) }), (r) => {
+      setIncidents((p) => upsert(p, r.item)); pushAudit(r.audit);
+    });
+
+  const importData: Store["importData"] = async (data) => {
+    const r = await send<{ count: number; snapshot: Data }>("POST", "/import", data);
+    apply(r.snapshot);
   };
 
-  const addVehicle: Store["addVehicle"] = (v) => {
-    setVehicles((p) => [{ ...v, id: uid() }, ...p]);
-    log("Tambah kendaraan", `${v.plate} · ${v.model} (${v.city})`);
-  };
-
-  const updateVehicle: Store["updateVehicle"] = (id, v) => {
-    setVehicles((p) => p.map((cur) => (cur.id === id ? { ...cur, ...v, id } : cur)));
-    log("Ubah kendaraan", `${v.plate} · ${v.model} (${v.city})`);
-  };
-
-  const deleteVehicle: Store["deleteVehicle"] = (id) => {
-    const plate = plateOf(id);
-    setVehicles((p) => p.filter((v) => v.id !== id));
-    setServices((p) => p.filter((s) => s.vehicleId !== id));
-    setContracts((p) => p.filter((c) => c.vehicleId !== id));
-    setDocuments((p) => p.filter((d) => d.vehicleId !== id));
-    setIncidents((p) => p.filter((i) => i.vehicleId !== id));
-    setExpenses((p) => p.filter((e) => e.vehicleId !== id));
-    log("Hapus kendaraan", plate);
-  };
-
-  const updateOdometer: Store["updateOdometer"] = (id, km) => {
-    log("Update odometer", `${plateOf(id)}: ${vehicles.find((v) => v.id === id)?.odometer ?? 0} → ${km} km`);
-    setVehicles((p) => p.map((v) => (v.id === id ? { ...v, odometer: km } : v)));
-  };
-
-  const addService: Store["addService"] = (s) => {
-    setServices((p) => [{ ...s, id: uid() }, ...p]);
-    setVehicles((p) =>
-      p.map((v) =>
-        v.id === s.vehicleId
-          ? { ...v, lastServiceDate: s.date, lastServiceKm: s.km, odometer: Math.max(v.odometer, s.km), status: "Aktif" }
-          : v,
-      ),
-    );
-    log("Catat servis", `${plateOf(s.vehicleId)} di ${s.workshop}, ${s.km} km`);
-  };
-
-  const updateService: Store["updateService"] = (id, s) => {
-    const next = services.map((cur) => (cur.id === id ? { ...s, id } : cur));
-    setServices(next);
-    setVehicles((p) => p.map((v) => (v.id === s.vehicleId ? syncVehicleLatestService(v, next) : v)));
-    log("Ubah servis", `${plateOf(s.vehicleId)} · ${s.date}, ${s.km} km`);
-  };
-
-  const deleteService: Store["deleteService"] = (id) => {
-    const target = services.find((s) => s.id === id);
-    if (!target) return;
-    const next = services.filter((s) => s.id !== id);
-    setServices(next);
-    setVehicles((p) => p.map((v) => (v.id === target.vehicleId ? syncVehicleLatestService(v, next) : v)));
-    log("Hapus servis", `${plateOf(target.vehicleId)} · ${target.date}`);
-  };
-
-  const addContract: Store["addContract"] = (c) => {
-    setContracts((p) => [{ ...c, id: uid() }, ...p]);
-    log("Tambah kontrak", `${plateOf(c.vehicleId)} · ${c.contractNo} · ${c.client}`);
-  };
-
-  const updateContract: Store["updateContract"] = (id, c) => {
-    setContracts((p) => p.map((cur) => (cur.id === id ? { ...c, id } : cur)));
-    log("Ubah kontrak", `${plateOf(c.vehicleId)} · ${c.contractNo}`);
-  };
-
-  const deleteContract: Store["deleteContract"] = (id) => {
-    const target = contracts.find((c) => c.id === id);
-    setContracts((p) => p.filter((c) => c.id !== id));
-    if (target) log("Hapus kontrak", `${plateOf(target.vehicleId)} · ${target.contractNo}`);
-  };
-
-  const addDocument: Store["addDocument"] = (d) => {
-    setDocuments((p) => [{ ...d, id: uid() }, ...p]);
-    log("Tambah dokumen", `${plateOf(d.vehicleId)} · ${d.type} berlaku s.d. ${d.expiry}`);
-  };
-
-  const updateDocument: Store["updateDocument"] = (id, d) => {
-    setDocuments((p) => p.map((cur) => (cur.id === id ? { ...d, id } : cur)));
-    log("Ubah dokumen", `${plateOf(d.vehicleId)} · ${d.type} berlaku s.d. ${d.expiry}`);
-  };
-
-  const deleteDocument: Store["deleteDocument"] = (id) => {
-    const target = documents.find((d) => d.id === id);
-    setDocuments((p) => p.filter((d) => d.id !== id));
-    if (target) log("Hapus dokumen", `${plateOf(target.vehicleId)} · ${target.type}`);
-  };
-
-  const addIncident: Store["addIncident"] = (i) => {
-    setIncidents((p) => [{ ...i, id: uid(), status: "Dilaporkan" }, ...p]);
-    log("Lapor insiden", `${plateOf(i.vehicleId)} · ${i.type}: ${i.description}`);
-  };
-
-  const updateIncidentStatus: Store["updateIncidentStatus"] = (id, status) => {
-    const inc = incidents.find((i) => i.id === id);
-    setIncidents((p) =>
-      p.map((i) =>
-        i.id === id ? { ...i, status, resolvedDate: status === "Selesai" ? toISODate(new Date()) : undefined } : i,
-      ),
-    );
-    if (inc) log("Ubah status insiden", `${plateOf(inc.vehicleId)} · ${inc.type}: ${inc.status} → ${status}`);
-  };
-
-  const deleteIncident: Store["deleteIncident"] = (id) => {
-    const target = incidents.find((i) => i.id === id);
-    setIncidents((p) => p.filter((i) => i.id !== id));
-    if (target) log("Hapus insiden", `${plateOf(target.vehicleId)} · ${target.type}`);
-  };
-
-  const addExpense: Store["addExpense"] = (e) => {
-    setExpenses((p) => [{ ...e, id: uid() }, ...p]);
-    log("Catat biaya", `${plateOf(e.vehicleId)} · ${e.category} Rp${e.amount.toLocaleString("id-ID")}`);
-  };
-
-  const updateExpense: Store["updateExpense"] = (id, e) => {
-    setExpenses((p) => p.map((cur) => (cur.id === id ? { ...e, id } : cur)));
-    log("Ubah biaya", `${plateOf(e.vehicleId)} · ${e.category} Rp${e.amount.toLocaleString("id-ID")}`);
-  };
-
-  const deleteExpense: Store["deleteExpense"] = (id) => {
-    const target = expenses.find((e) => e.id === id);
-    setExpenses((p) => p.filter((e) => e.id !== id));
-    if (target) log("Hapus biaya", `${plateOf(target.vehicleId)} · ${target.category}`);
+  const clearAll: Store["clearAll"] = async () => {
+    await send<{ ok: boolean }>("POST", "/reset", { confirm: "KOSONGKAN" });
+    await reload();
   };
 
   return (
     <Ctx.Provider
       value={{
-        ready, actor, setActor, vehicles, services, contracts, documents, incidents, expenses, audit, quality,
-        importCompany, addVehicle, updateVehicle, deleteVehicle, updateOdometer,
-        addService, updateService, deleteService, addContract, updateContract, deleteContract,
-        addDocument, updateDocument, deleteDocument, addIncident, updateIncidentStatus, deleteIncident,
-        addExpense, updateExpense, deleteExpense, clearAll,
+        ready, loadError, reload, user, actor, setActor,
+        vehicles, services, contracts, documents, incidents, expenses, odometerLogs, audit,
+        addVehicle, updateVehicle, deleteVehicle, updateOdometer,
+        addService: svc.add, updateService: svc.update, deleteService: svc.remove,
+        addContract: ktr.add, updateContract: ktr.update, deleteContract: ktr.remove,
+        addDocument: doc.add, updateDocument: doc.update, deleteDocument: doc.remove,
+        addIncident: inc.add, updateIncident: inc.update, updateIncidentStatus, deleteIncident: inc.remove,
+        addExpense: exp.add, updateExpense: exp.update, deleteExpense: exp.remove,
+        importData, clearAll,
       }}
     >
       {children}

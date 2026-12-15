@@ -28,7 +28,7 @@ function addMonths(d: Date, m: number) {
 }
 
 /**
- * Status servis mengikuti logika sheet Excel perusahaan:
+ * Status servis:
  *  - overdue ("Segera servis"): km sejak servis >= batas km, atau usia servis >= batas bulan
  *  - soon ("Jadwal servis"): km sejak servis >= jadwal km, atau usia servis >= jadwal bulan
  *  - noData: belum ada tanggal servis terakhir, jadi tidak bisa dihitung

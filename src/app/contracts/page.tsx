@@ -136,8 +136,8 @@ export default function ContractsPage() {
                       <DeleteButton
                         title={`Hapus kontrak ${c.contractNo}?`}
                         description={`Kontrak ${c.contractNo} untuk ${v?.plate ?? "-"} akan dihapus.`}
-                        onConfirm={() => {
-                          deleteContract(c.id);
+                        onConfirm={async () => {
+                          if (!(await deleteContract(c.id))) return;
                           toast.success(`Kontrak ${c.contractNo} dihapus.`);
                         }}
                       />

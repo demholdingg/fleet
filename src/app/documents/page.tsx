@@ -7,6 +7,7 @@ import { Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteButton } from "@/components/delete-button";
 import { DocumentDialog } from "@/components/entity-dialogs";
+import { EvidenceBadges } from "@/components/evidence-field";
 import { FilterSelect } from "@/components/filter-select";
 import { LevelBadge } from "@/components/status-badges";
 import { TablePagination } from "@/components/table-pagination";
@@ -95,7 +96,7 @@ function DocumentsContent() {
               <TableHead>Pemegang</TableHead>
               <TableHead>Berlaku sampai</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Scan</TableHead>
+              <TableHead>Scan / Evidence</TableHead>
               <TableHead><span className="sr-only">Aksi</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -122,9 +123,14 @@ function DocumentsContent() {
                       : <Badge>Sudah diganti</Badge>}
                   </TableCell>
                   <TableCell>
-                    {/^https?:\/\//.test(d.link)
-                      ? <a href={d.link} target="_blank" rel="noreferrer" className="text-primary underline">Buka</a>
-                      : <span className="text-muted-foreground">-</span>}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {/^https?:\/\//.test(d.link) && (
+                        <a href={d.link} target="_blank" rel="noreferrer" className="text-sm text-primary underline">Buka tautan</a>
+                      )}
+                      {d.evidenceIds?.length ? (
+                        <EvidenceBadges ids={d.evidenceIds} title={`Scan ${d.type} (${v?.plate ?? "-"})`} />
+                      ) : (!/^https?:\/\//.test(d.link) && <span className="text-muted-foreground">-</span>)}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
@@ -139,8 +145,8 @@ function DocumentsContent() {
                       <DeleteButton
                         title={`Hapus dokumen ${d.type}?`}
                         description={`Dokumen ${d.type} untuk ${v?.plate ?? "-"} akan dihapus.`}
-                        onConfirm={() => {
-                          deleteDocument(d.id);
+                        onConfirm={async () => {
+                          if (!(await deleteDocument(d.id))) return;
                           toast.success(`Dokumen ${d.type} dihapus.`);
                         }}
                       />

@@ -22,11 +22,12 @@ export function FormDialog({
   title: string;
   description: string;
   submitLabel: string;
-  onSubmit: () => boolean | void;
+  onSubmit: () => boolean | void | Promise<boolean | void>;
   onOpen?: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) onOpen?.(); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -37,17 +38,23 @@ export function FormDialog({
         </DialogHeader>
         <form
           className="grid grid-cols-2 gap-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (onSubmit() !== false) setOpen(false);
+            if (saving) return;
+            setSaving(true);
+            try {
+              if ((await onSubmit()) !== false) setOpen(false);
+            } finally {
+              setSaving(false);
+            }
           }}
         >
           {children}
           <DialogFooter className="col-span-2 mt-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={saving}>
               Batal
             </Button>
-            <Button type="submit">{submitLabel}</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : submitLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

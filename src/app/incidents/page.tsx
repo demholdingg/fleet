@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteButton } from "@/components/delete-button";
 import { IncidentDialog } from "@/components/entity-dialogs";
+import { EvidenceBadges } from "@/components/evidence-field";
 import { FilterSelect } from "@/components/filter-select";
 import { TablePagination } from "@/components/table-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -82,12 +83,13 @@ export default function IncidentsPage() {
               <TableHead className="text-right">Lama penanganan</TableHead>
               <TableHead className="text-right">Biaya</TableHead>
               <TableHead>Klaim</TableHead>
+              <TableHead>Evidence</TableHead>
               <TableHead><span className="sr-only">Aksi</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {view.length === 0 && (
-              <TableRow><TableCell colSpan={9} className="py-10 text-center text-muted-foreground">Belum ada laporan insiden yang cocok.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="py-10 text-center text-muted-foreground">Belum ada laporan insiden yang cocok.</TableCell></TableRow>
             )}
             {view.map((i) => {
               const v = byId.get(i.vehicleId);
@@ -104,8 +106,8 @@ export default function IncidentsPage() {
                   <TableCell>
                     <Select
                       value={i.status}
-                      onValueChange={(val) => {
-                        updateIncidentStatus(i.id, val as IncidentStatus);
+                      onValueChange={async (val) => {
+                        if (!(await updateIncidentStatus(i.id, val as IncidentStatus))) return;
                         toast.success(`Status insiden ${v?.plate ?? ""} diubah ke ${val}.`);
                       }}
                     >
@@ -120,15 +122,26 @@ export default function IncidentsPage() {
                   <TableCell className="text-right tabular-nums">{days} hari</TableCell>
                   <TableCell className="text-right tabular-nums">{formatRupiah(i.cost)}</TableCell>
                   <TableCell>{i.insuranceClaim ? <Badge variant="warn">Klaim</Badge> : <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell><EvidenceBadges ids={i.evidenceIds} title={`Evidence insiden ${v?.plate ?? ""}`} /></TableCell>
                   <TableCell className="text-right">
-                    <DeleteButton
-                      title="Hapus laporan insiden?"
-                      description={`Laporan ${i.type} untuk ${v?.plate ?? "-"} akan dihapus.`}
-                      onConfirm={() => {
-                        deleteIncident(i.id);
-                        toast.success("Laporan insiden dihapus.");
-                      }}
-                    />
+                    <div className="flex justify-end gap-1">
+                      <IncidentDialog
+                        incident={i}
+                        trigger={
+                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit insiden ${v?.plate ?? ""}`}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                        }
+                      />
+                      <DeleteButton
+                        title="Hapus laporan insiden?"
+                        description={`Laporan ${i.type} untuk ${v?.plate ?? "-"} akan dihapus.`}
+                        onConfirm={async () => {
+                          if (!(await deleteIncident(i.id))) return;
+                          toast.success("Laporan insiden dihapus.");
+                        }}
+                      />
+                    </div>
                   </TableCell>
                 </TableRow>
               );

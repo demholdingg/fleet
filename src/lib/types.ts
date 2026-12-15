@@ -39,7 +39,20 @@ export interface Vehicle {
   taxCost?: number;
   installment?: number;      // angsuran per bulan
   installmentEnd?: string;   // yyyy-mm
+  evidenceIds?: string[];
 }
+
+export interface OdometerLog {
+  id: string;
+  vehicleId: string;
+  date: string;
+  km: number;
+  notes?: string;
+  evidenceIds?: string[];
+}
+
+export const WORKSHOP_TYPES = ["Rekanan", "Non-rekanan"] as const;
+export type WorkshopType = (typeof WORKSHOP_TYPES)[number];
 
 export interface ServiceRecord {
   id: string;
@@ -48,8 +61,10 @@ export interface ServiceRecord {
   km: number;
   kind?: string;
   workshop: string;
+  workshopType?: WorkshopType;
   cost: number;
   notes: string;
+  evidenceIds?: string[];
 }
 
 export interface Contract {
@@ -74,6 +89,7 @@ export interface VehicleDocument {
   holder: string;
   expiry: string;
   link: string;
+  evidenceIds?: string[];
 }
 
 export const INCIDENT_TYPES = ["Kecelakaan", "Mogok", "Kerusakan", "Kehilangan"] as const;
@@ -91,22 +107,36 @@ export interface Incident {
   cost: number;
   insuranceClaim: boolean;
   resolvedDate?: string;
+  evidenceIds?: string[];
 }
 
-// Kategori biaya mengikuti Master Data di file Excel Anda
+// Kategori biaya: satu-satunya sumber untuk form, laporan, ringkasan, dan ekspor
 export const EXPENSE_CATEGORIES = [
-  "Servis Rutin", "Maintenance / Perbaikan", "Spare Part", "Kecelakaan / Kerusakan", "Pajak / STNK", "Kir",
-  "Perizinan", "Administrasi", "Asuransi", "Mobil Pengganti", "BBM / Operasional", "Lain-lain",
+  "Servis Rutin", "Maintenance/Perbaikan", "Spare Part", "Kecelakaan/Kerusakan", "Pajak/STNK", "Kir",
+  "Perizinan", "Administrasi", "Asuransi", "Mobil Pengganti", "BBM/Operasional", "Lain-lain",
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export const DEFAULT_EXPENSE_CATEGORY: ExpenseCategory = "BBM/Operasional";
 
-export const EXPENSE_GROUPS: { label: string; cats: readonly ExpenseCategory[] }[] = [
-  { label: "Servis & perbaikan", cats: ["Servis Rutin", "Maintenance / Perbaikan"] },
-  { label: "Spare part", cats: ["Spare Part"] },
-  { label: "Kecelakaan", cats: ["Kecelakaan / Kerusakan"] },
-  { label: "Pajak, KIR & izin", cats: ["Pajak / STNK", "Kir", "Perizinan", "Administrasi", "Asuransi"] },
-  { label: "Operasional & lain", cats: ["BBM / Operasional", "Mobil Pengganti", "Lain-lain"] },
-];
+const catKey = (s: string) => s.toLowerCase().replace(/\s*\/\s*/g, "/").replace(/\s+/g, " ").trim();
+const CAT_BY_KEY = new Map<string, ExpenseCategory>(EXPENSE_CATEGORIES.map((c) => [catKey(c), c]));
+const CAT_ALIAS: Record<string, ExpenseCategory> = {
+  "service rutin": "Servis Rutin", sparepart: "Spare Part", ban: "Spare Part", bbm: "BBM/Operasional",
+};
+
+/** Samakan label lama (mis. "BBM / Operasional") ke label baku. Label tak dikenal masuk "Lain-lain". */
+export function normalizeExpenseCategory(raw: string | null | undefined): ExpenseCategory {
+  const k = catKey(raw ?? "");
+  return CAT_BY_KEY.get(k) ?? CAT_ALIAS[k] ?? "Lain-lain";
+}
+
+/** Kategori untuk biaya yang dicatat lewat menu Servis, berdasarkan jenis servisnya. */
+export function serviceExpenseCategory(kind: string | undefined): ExpenseCategory {
+  const k = (kind ?? "").toLowerCase();
+  if (!k || /rutin|ruitn/.test(k)) return "Servis Rutin";
+  if (/part/.test(k)) return "Spare Part";
+  return "Maintenance/Perbaikan";
+}
 
 export interface Expense {
   id: string;
@@ -116,6 +146,7 @@ export interface Expense {
   km: number;
   amount: number;
   notes: string;
+  evidenceIds?: string[];
 }
 
 export interface AuditEntry {
@@ -126,20 +157,3 @@ export interface AuditEntry {
   detail: string;
 }
 
-/** Catatan kualitas data hasil konversi Excel (scripts/convert_excel.py). */
-export interface QualityReport {
-  tanggal_dibuat: string;
-  unit_total: number;
-  unit_p2b: number;
-  unit_mmu: number;
-  unit_tidak_ada_di_master_pajak: string[];
-  unit_p2b_tanpa_riwayat_servis: string[];
-  unit_hilang: number;
-  pajak_lewat: number;
-  kir_lewat: number;
-  biaya_nopol_tidak_dikenal: string[];
-  tanggal_tidak_terbaca: string[];
-  pendapatan_tercatat: number;
-  biaya_mmu_baris: number;
-  biaya_mmu_total: number;
-}

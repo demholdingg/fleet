@@ -1,59 +1,50 @@
 # Monitoring Armada (Next.js + TypeScript + shadcn/ui + Tailwind)
 
-Sistem monitoring kendaraan dan pengingat servis rutin untuk unit sewa kendaraan operasional PLN
-di Jayapura, Merauke, Sorong, Timika, Manokwari, Biak, Nabire, dan Wamena.
+Sistem monitoring kendaraan sewa operasional: servis berkala, pajak dan dokumen, kontrak, insiden, biaya, dan laporan.
+Data disimpan di database PostgreSQL dan dipakai bersama oleh semua pengguna. Database mulai kosong; isi lewat menu Kendaraan atau impor dari menu **Data**.
 
-## Data perusahaan
-
-`public/data/armada.json` dibuat dari 5 file Excel perusahaan (465 unit: 217 Project P2B, 248 Project MMU) dengan
-`scripts/convert_excel.py`. Saat aplikasi pertama kali dibuka tanpa data tersimpan, file ini dimuat otomatis (jika tidak ada, aplikasi mulai kosong).
-Untuk memuat ulang: menu **Data & impor**. Untuk membuat ulang dari Excel yang diperbarui:
+## Menjalankan untuk pengembangan
 
 ```bash
-pip install openpyxl
-python3 scripts/convert_excel.py /folder/berisi/xlsx
-```
+# 1. database lokal
+docker run -d --name fleet-pg -e POSTGRES_USER=fleet -e POSTGRES_PASSWORD=fleet -e POSTGRES_DB=fleet -p 5432:5432 postgres:16-alpine
 
-## Menjalankan
-
-```bash
+# 2. aplikasi
 npm install
-npm run dev
+DATABASE_URL=postgres://fleet:fleet@localhost:5432/fleet npm run dev
 ```
 
-Buka http://localhost:3000. Data tersimpan di localStorage browser.
+Buka http://localhost:3000. Skema database (folder `db/migrations`) dipasang otomatis saat aplikasi pertama kali terhubung.
+Foto bukti disimpan di folder `.data/evidence` (atau sesuai `EVIDENCE_DIR`).
 
-## Aturan pengingat (src/lib/reminder.ts)
+## Struktur server
 
-Mengikuti rumus di sheet Master_Data_Service milik perusahaan (lihat `src/lib/rules.ts`):
+- `db/migrations/*.sql`: skema database, dijalankan berurutan dan hanya sekali.
+- `src/server/`: koneksi database, login (Cloudflare Access), validasi, dan logika simpan/ubah/hapus.
+- `src/app/api/v1/`: endpoint REST yang dipakai halaman web (dan nantinya aplikasi mobile).
+- `src/lib/store.tsx`: sisi browser; membaca dan menulis lewat API, dengan fungsi `useFleet()` yang sama seperti sebelumnya.
 
-- Project P2B motor: jadwal servis 1.300 km (Jayapura, Merauke) atau 1.500 km (kota lain) atau 2 bulan; segera servis 2.000 km atau 4 bulan.
-- Project P2B mobil: jadwal 7.500 km atau 3 bulan; segera 8.000 km.
-- Project MMU: segera di 2.000 km (motor) atau 5.000 km (mobil), jadwal 500 km sebelumnya (asumsi, bisa diubah per unit).
-- Unit tanpa tanggal servis terakhir ditandai "Belum ada data servis".
-- Pajak/STNK: segera bila <= 30 hari, terlambat bila lewat.
+## Impor dan ekspor data
 
-## Fitur
-
-- Dashboard, Kendaraan, Servis (pengingat km/bulan + riwayat)
-- Kalender: jadwal servis, pajak, dokumen, dan akhir kontrak per bulan
-- Kontrak sewa per kendaraan dan unit PLN, plus daftar armada menganggur
-- Dokumen: STNK 5 tahunan, KIR, asuransi, SIM driver dengan pengingat 30 hari
-- Insiden: laporan, status penanganan, lama penanganan, klaim asuransi
-- Biaya: servis, BBM, ban, sparepart, biaya per km
-- Laporan bulanan per kota / unit PLN: unduh CSV (Excel) atau cetak ke PDF
-- Riwayat aktivitas (isi "Nama Anda" di sidebar)
-
-Data masih di localStorage browser. Data versi pertama otomatis dipakai ulang, fitur baru mulai kosong.
+Menu **Data** menyediakan ekspor, template, dan impor `.xlsx` terpisah untuk kendaraan, riwayat servis, kontrak, dokumen, insiden, dan biaya. Impor menambahkan catatan (tidak menimpa data), memvalidasi semua baris sebelum menyimpan, dan membatalkan seluruh impor jika ada baris yang tidak valid. Untuk data selain kendaraan, kolom **Nomor polisi** harus cocok dengan kendaraan yang sudah ada; impor kendaraan terlebih dahulu bila diperlukan.
 
 ## Deploy
 
-Lihat [DEPLOY.md](DEPLOY.md) untuk Docker dan Cloudflare Tunnel.
+Lihat [DEPLOY.md](./DEPLOY.md) untuk Docker, Portainer, dan Cloudflare Tunnel.
 
-## Langkah berikutnya
+## Laporan biaya
 
-- Ganti `src/lib/store.tsx` dengan database (Prisma + PostgreSQL) dan Route Handlers / Server Actions.
-- Tambah login dan peran per kota (admin pusat, admin cabang).
-- Kirim pengingat otomatis (WhatsApp / email) lewat cron job yang memanggil `serviceReminder()`.
-- GPS: isi odometer otomatis dari perangkat GPS (perlu perangkat dan API vendor).
-- Tambah komponen shadcn lain dengan `npx shadcn@latest add <komponen>` (components.json sudah disiapkan).
+- 12 kategori biaya didefinisikan satu kali di `EXPENSE_CATEGORIES` (`src/lib/types.ts`) dan dipakai form, ringkasan, tabel, ekspor, dan cetak.
+- `src/lib/cost-report.ts` menghitung ringkasan per kategori, tabel per kendaraan, dan daftar transaksi dari satu daftar transaksi terfilter, jadi totalnya selalu sama.
+- Ekspor Excel (`src/lib/xlsx.ts`) menulis berkas .xlsx asli: angka numerik, tanggal sebagai tanggal Excel, 12 kategori sebagai kolom.
+- PDF lewat tombol cetak browser (A4 landscape, tabel penuh dengan 12 kolom kategori).
+
+## Aturan pengingat servis
+
+Ada di `src/lib/rules.ts` dan `src/lib/reminder.ts`:
+
+- Project P2B motor: jadwal 1.300 km (Jayapura, Merauke) atau 1.500 km (kota lain) atau 2 bulan; segera servis 2.000 km atau 4 bulan.
+- Project P2B mobil: jadwal 7.500 km atau 3 bulan; segera 8.000 km.
+- Project MMU: segera di 2.000 km (motor) atau 5.000 km (mobil), jadwal 500 km sebelumnya.
+- Unit tanpa tanggal servis terakhir ditandai "Belum ada data servis".
+- Pajak, dokumen, dan kontrak: peringatan 30 hari sebelum jatuh tempo (kontrak 60 hari).

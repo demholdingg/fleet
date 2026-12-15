@@ -114,6 +114,17 @@ export default function DashboardPage() {
 
   return (
     <div className="grid gap-6">
+      {vehicles.length === 0 && (
+        <Card className="border-dashed">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div>
+              <p className="font-semibold">Belum ada data</p>
+              <p className="text-sm text-muted-foreground">Mulai dengan menambahkan kendaraan. Kontrak, dokumen, servis, dan biaya dicatat per kendaraan.</p>
+            </div>
+            <Link href="/vehicles" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Tambah kendaraan</Link>
+          </CardContent>
+        </Card>
+      )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>

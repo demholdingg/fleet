@@ -47,7 +47,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
     title: "Sistem",
     items: [
       { href: "/activity", label: "Aktivitas", icon: History },
-      { href: "/data", label: "Data & impor", icon: Database },
+      { href: "/data", label: "Data", icon: Database },
     ],
   },
 ];
@@ -56,12 +56,14 @@ function SidebarContent({
   path,
   actor,
   setActor,
+  account,
   badges,
   onNavigate,
 }: {
   path: string;
   actor: string;
   setActor: (name: string) => void;
+  account: { name: string; email: string } | null;
   badges: { service: number; incident: number };
   onNavigate?: () => void;
 }) {
@@ -115,23 +117,31 @@ function SidebarContent({
         ))}
       </nav>
       <Separator className="bg-slate-800" />
-      <div className="grid gap-1.5 p-4">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="actor" className="text-xs text-slate-300">
-            Nama Anda
-          </Label>
-          <span className={cn("text-[11px]", actor.trim() ? "text-emerald-400" : "text-amber-400")}>
-            {actor.trim() ? "Aktif di log" : "Belum diisi"}
-          </span>
+      {account ? (
+        <div className="grid gap-0.5 p-4">
+          <span className="text-xs text-slate-400">Masuk sebagai</span>
+          <span className="truncate text-sm font-medium text-slate-100">{account.name}</span>
+          {account.name !== account.email && <span className="truncate text-xs text-slate-400">{account.email}</span>}
         </div>
-        <Input
-          id="actor"
-          value={actor}
-          onChange={(e) => setActor(e.target.value)}
-          placeholder="Contoh: Budi (Admin Sorong)"
-          className="h-9 border-slate-700 bg-slate-900/90 text-slate-100 placeholder:text-slate-500 focus-visible:ring-cyan-500 focus-visible:ring-offset-slate-950"
-        />
-      </div>
+      ) : (
+        <div className="grid gap-1.5 p-4">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="actor" className="text-xs text-slate-300">
+              Nama Anda
+            </Label>
+            <span className={cn("text-[11px]", actor.trim() ? "text-emerald-400" : "text-amber-400")}>
+              {actor.trim() ? "Aktif di log" : "Belum diisi"}
+            </span>
+          </div>
+          <Input
+            id="actor"
+            value={actor}
+            onChange={(e) => setActor(e.target.value)}
+            placeholder="Contoh: Budi (Admin Sorong)"
+            className="h-9 border-slate-700 bg-slate-900/90 text-slate-100 placeholder:text-slate-500 focus-visible:ring-cyan-500 focus-visible:ring-offset-slate-950"
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -153,9 +163,20 @@ function LoadingSkeleton() {
   );
 }
 
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="mx-auto mt-16 grid max-w-md gap-3 rounded-lg border bg-card p-6 text-center">
+      <h1 className="text-lg font-semibold">Data tidak bisa dimuat</h1>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button onClick={onRetry} className="mx-auto">Coba lagi</Button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const { ready, actor, setActor, vehicles, incidents } = useFleet();
+  const { ready, loadError, reload, user, actor, setActor, vehicles, incidents } = useFleet();
+  const account = user && user.email !== "local" ? { name: user.name, email: user.email } : null;
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const badges = useMemo(() => {
@@ -194,17 +215,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <SheetTitle>Navigasi Monitoring Armada</SheetTitle>
               <SheetDescription>Menu utama aplikasi monitoring armada</SheetDescription>
             </SheetHeader>
-            <SidebarContent path={path} actor={actor} setActor={setActor} badges={badges} onNavigate={() => setMobileOpen(false)} />
+            <SidebarContent path={path} actor={actor} setActor={setActor} account={account} badges={badges} onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
         </Sheet>
       </header>
 
       <aside className="hidden border-r border-slate-800 bg-slate-950 print:hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col">
-        <SidebarContent path={path} actor={actor} setActor={setActor} badges={badges} />
+        <SidebarContent path={path} actor={actor} setActor={setActor} account={account} badges={badges} />
       </aside>
 
       <main className="bg-canvas min-w-0 flex-1 p-4 md:p-8 print:bg-none print:bg-white print:p-0">
-        {ready ? children : <LoadingSkeleton />}
+        {!ready ? <LoadingSkeleton /> : loadError && !user ? <LoadError message={loadError} onRetry={() => void reload()} /> : children}
       </main>
     </div>
   );

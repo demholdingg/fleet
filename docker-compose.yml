@@ -1,31 +1,104 @@
+# Stack untuk Portainer (Stacks > Add stack > Web editor), atau: docker compose up -d
+# Image `fleet-monitor:latest` harus sudah ada di server. Cara membuatnya ada di DEPLOY.md.
+# Semua variabel di bawah diisi di "Environment variables" Portainer, atau di file .env.
+
+name: fleet-monitor
+
 services:
-  app:
-    build: .
-    image: fleet-monitor:latest
-    container_name: fleet-monitor-app
+  db:
+    image: postgres:16-alpine
+    container_name: fleet-db
     restart: unless-stopped
     environment:
-      NODE_ENV: production
-    # Tidak ada port yang dibuka ke host: akses publik hanya lewat Cloudflare Tunnel.
-    # Untuk uji lokal, jalankan: docker compose -f docker-compose.yml -f docker-compose.local.yml up
-    expose:
-      - "3000"
+      POSTGRES_USER: fleet
+      POSTGRES_DB: fleet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD (huruf dan angka saja)}
+      TZ: Asia/Jayapura
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     networks:
-      - internal
+      - fleet
+    # Tidak ada port yang dibuka ke luar. Hanya container di jaringan "fleet" yang bisa menyambung.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleet -d fleet"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  app:
+    image: fleet-monitor:latest
+    # build: .          # aktifkan hanya bila stack dibuat dari Git repository / folder proyek
+    container_name: fleet-app
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Jayapura
+      DATABASE_URL: postgres://fleet:${POSTGRES_PASSWORD}@db:5432/fleet
+      EVIDENCE_DIR: /data/evidence
+      # none = tanpa login (perilaku lama). access = login lewat Cloudflare Access.
+      AUTH_MODE: ${AUTH_MODE:-none}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # contoh: namatim.cloudflareaccess.com
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # "Application Audience (AUD) Tag" dari aplikasi Access
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}                     # email admin, pisahkan dengan koma
+      DEFAULT_ROLE: ${DEFAULT_ROLE:-admin}                # admin atau viewer untuk pengguna baru
+    volumes:
+      - evidence:/data/evidence
+    expose:
+      - "3000"          # hanya terlihat oleh container lain di jaringan "fleet", tidak dibuka ke luar
+    networks:
+      - fleet
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # Cadangan harian database ke folder di server. Simpan salinannya juga di perangkat lain.
+  backup:
+    image: postgres:16-alpine
+    container_name: fleet-backup
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Jayapura
+    volumes:
+      - ${BACKUP_DIR:-/srv/fleet-backups}:/backup
+    networks:
+      - fleet
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f="/backup/fleet-$$(date +%Y-%m-%d_%H%M).sql.gz"
+          if pg_dump -h db -U fleet fleet | gzip > "$$f.tmp"; then mv "$$f.tmp" "$$f"; echo "cadangan: $$f"; else rm -f "$$f.tmp"; echo "cadangan GAGAL"; fi
+          find /backup -name 'fleet-*.sql.gz' -mtime +${BACKUP_KEEP_DAYS:-14} -delete
+          sleep 86400
+        done
 
   cloudflared:
     image: cloudflare/cloudflared:latest
-    container_name: fleet-monitor-tunnel
+    container_name: fleet-tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      # Token dari Cloudflare Zero Trust > Networks > Tunnels (lihat DEPLOY.md)
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?isi TUNNEL_TOKEN dari dashboard Cloudflare}
     depends_on:
       app:
         condition: service_healthy
     networks:
-      - internal
+      - fleet
+
+volumes:
+  pgdata:
+  evidence:
 
 networks:
-  internal:
+  fleet:
+    driver: bridge

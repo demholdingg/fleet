@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
-import { ArrowLeft, Pencil, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, BarChart3, Pencil, Trash2, Wrench } from "lucide-react";
 import { toast } from "sonner";
+import { CategorySummaryTable } from "@/components/cost-widgets";
 import { DeleteButton } from "@/components/delete-button";
-import { ExpenseDialog } from "@/components/entity-dialogs";
+import { ExpenseDialog, IncidentDialog } from "@/components/entity-dialogs";
+import { EvidenceBadges, EvidenceGallery } from "@/components/evidence-field";
 import { OdometerDialog } from "@/components/odometer-dialog";
 import { ServiceDialog } from "@/components/service-dialog";
 import { LevelBadge, ServiceBadge, StatusBadge, taxLabel } from "@/components/status-badges";
@@ -17,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { latestDocuments } from "@/lib/alerts";
+import { buildCostReport } from "@/lib/cost-report";
 import { DOC_SOON_DAYS, daysUntil, expiryLevel, expiryText, serviceReminder, taxReminder } from "@/lib/reminder";
 import { useFleet } from "@/lib/store";
 import { formatDate, formatNumber, formatRupiah } from "@/lib/utils";
@@ -27,7 +30,7 @@ function VehicleDetailContent() {
   const searchParams = useSearchParams();
   const backHref = searchParams.get("back") || "/vehicles";
 
-  const { vehicles, services, expenses, incidents, documents, contracts, deleteVehicle, deleteService, deleteExpense } = useFleet();
+  const { vehicles, services, expenses, incidents, documents, contracts, odometerLogs, deleteVehicle, deleteService, deleteExpense } = useFleet();
   const v = vehicles.find((x) => x.id === decodeURIComponent(id));
 
   const history = useMemo(() => {
@@ -44,7 +47,7 @@ function VehicleDetailContent() {
         <Button asChild variant="link" className="w-fit px-0">
           <Link href={backHref}><ArrowLeft className="h-4 w-4" />Kembali ke kendaraan</Link>
         </Button>
-        <p className="text-sm text-muted-foreground">Kendaraan tidak ditemukan. Mungkin data sudah dihapus atau diganti lewat menu Data & impor.</p>
+        <p className="text-sm text-muted-foreground">Kendaraan tidak ditemukan. Mungkin data sudah dihapus atau diganti lewat menu Data.</p>
       </div>
     );
   }
@@ -55,7 +58,9 @@ function VehicleDetailContent() {
   const myIncidents = incidents.filter((i) => i.vehicleId === v.id).sort((a, b) => b.date.localeCompare(a.date));
   const myDocs = [...latestDocuments(documents.filter((d) => d.vehicleId === v.id)).values()];
   const myContracts = contracts.filter((c) => c.vehicleId === v.id).sort((a, b) => b.end.localeCompare(a.end));
-  const totalCost = history.reduce((s, h) => s + h.s.cost, 0) + myExpenses.reduce((s, e) => s + e.amount, 0);
+  const myOdoLogs = odometerLogs.filter((o) => o.vehicleId === v.id).sort((a, b) => b.date.localeCompare(a.date));
+  const costReport = buildCostReport([v], services, expenses);
+  const totalCost = costReport.grandTotal;
 
   const info: [string, string][] = [
     ["Lokasi", `${v.city} · ${v.project.replace("Project ", "")}`],
@@ -92,9 +97,9 @@ function VehicleDetailContent() {
           />
           <DeleteButton
             title={`Hapus kendaraan ${v.plate}?`}
-            description="Kendaraan beserta seluruh riwayat servis, kontrak, dokumen, insiden, dan biayanya akan dihapus dari data browser."
-            onConfirm={() => {
-              deleteVehicle(v.id);
+            description="Kendaraan beserta seluruh riwayat servis, kontrak, dokumen, insiden, dan biayanya akan dihapus dari aplikasi. Data tetap tersimpan di database untuk keperluan audit."
+            onConfirm={async () => {
+              if (!(await deleteVehicle(v.id))) return;
               toast.success(`Kendaraan ${v.plate} dihapus.`);
               router.push(backHref);
             }}
@@ -104,6 +109,11 @@ function VehicleDetailContent() {
               </Button>
             }
           />
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/reports?tab=vehicle&vehicleId=${encodeURIComponent(v.id)}`}>
+              <BarChart3 className="h-4 w-4" />Laporan
+            </Link>
+          </Button>
           <ServiceDialog vehicleId={v.id} trigger={<Button><Wrench className="h-4 w-4" />Catat servis</Button>} />
         </div>
       </header>
@@ -117,6 +127,12 @@ function VehicleDetailContent() {
             </div>
           ))}
         </CardContent>
+        {v.evidenceIds && v.evidenceIds.length > 0 && (
+          <CardContent className="border-t pt-4">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Foto fisik kendaraan</p>
+            <EvidenceGallery ids={v.evidenceIds} title={`Foto unit ${v.plate}`} />
+          </CardContent>
+        )}
       </Card>
 
       <Card>
@@ -158,13 +174,14 @@ function VehicleDetailContent() {
                 <TableHead>Bengkel</TableHead>
                 <TableHead className="text-right">Biaya</TableHead>
                 <TableHead>Catatan</TableHead>
+                <TableHead>Evidence</TableHead>
                 <TableHead><span className="sr-only">Aksi</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {history.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                     Belum ada riwayat servis untuk kendaraan ini. Klik “Catat servis” setelah servis berikutnya.
                   </TableCell>
                 </TableRow>
@@ -175,9 +192,17 @@ function VehicleDetailContent() {
                   <TableCell>{s.kind ?? "-"}</TableCell>
                   <TableCell className="text-right tabular-nums">{s.km > 0 ? `${formatNumber(s.km)} km` : "-"}</TableCell>
                   <TableCell className="text-right tabular-nums">{gap === null ? "-" : `${formatNumber(gap)} km`}</TableCell>
-                  <TableCell>{s.workshop}</TableCell>
+                  <TableCell>
+                    <div>{s.workshop}</div>
+                    {s.workshopType && (
+                      <Badge variant={s.workshopType === "Rekanan" ? "good" : "neutral"} className="mt-1">
+                        {s.workshopType}
+                      </Badge>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{s.cost ? formatRupiah(s.cost) : "-"}</TableCell>
                   <TableCell className="min-w-64 whitespace-normal text-muted-foreground">{s.notes || "-"}</TableCell>
+                  <TableCell><EvidenceBadges ids={s.evidenceIds} title={`Evidence servis ${v.plate}`} /></TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <ServiceDialog
@@ -191,8 +216,8 @@ function VehicleDetailContent() {
                       <DeleteButton
                         title="Hapus riwayat servis?"
                         description={`Catatan servis tanggal ${formatDate(s.date)} akan dihapus dan jadwal servis berikutnya dihitung ulang.`}
-                        onConfirm={() => {
-                          deleteService(s.id);
+                        onConfirm={async () => {
+                          if (!(await deleteService(s.id))) return;
                           toast.success("Riwayat servis dihapus.");
                         }}
                       />
@@ -202,6 +227,25 @@ function VehicleDetailContent() {
               ))}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+          <div>
+            <CardTitle className="text-base">Ringkasan biaya (12 kategori)</CardTitle>
+            <CardDescription>
+              Total {formatRupiah(costReport.grandTotal)} dari {formatNumber(costReport.totalCount)} transaksi (menu Biaya & Servis).
+            </CardDescription>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/reports?tab=vehicle&vehicleId=${encodeURIComponent(v.id)}`}>
+              Laporan lengkap & ekspor
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <CategorySummaryTable summary={costReport.summary} totalCount={costReport.totalCount} grandTotal={costReport.grandTotal} />
         </CardContent>
       </Card>
 
@@ -220,6 +264,7 @@ function VehicleDetailContent() {
                   <TableHead className="text-right">Odometer</TableHead>
                   <TableHead className="text-right">Jumlah</TableHead>
                   <TableHead>Catatan</TableHead>
+                  <TableHead>Evidence</TableHead>
                   <TableHead><span className="sr-only">Aksi</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -231,6 +276,7 @@ function VehicleDetailContent() {
                     <TableCell className="text-right tabular-nums">{e.km > 0 ? `${formatNumber(e.km)} km` : "-"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatRupiah(e.amount)}</TableCell>
                     <TableCell className="min-w-64 whitespace-normal text-muted-foreground">{e.notes || "-"}</TableCell>
+                    <TableCell><EvidenceBadges ids={e.evidenceIds} title={`Evidence biaya ${e.category}`} /></TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <ExpenseDialog
@@ -244,13 +290,44 @@ function VehicleDetailContent() {
                         <DeleteButton
                           title="Hapus catatan biaya?"
                           description={`Biaya ${e.category} sebesar ${formatRupiah(e.amount)} akan dihapus.`}
-                          onConfirm={() => {
-                            deleteExpense(e.id);
+                          onConfirm={async () => {
+                            if (!(await deleteExpense(e.id))) return;
                             toast.success("Catatan biaya dihapus.");
                           }}
                         />
                       </div>
                     </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {myOdoLogs.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Riwayat update odometer</CardTitle>
+            <CardDescription>{myOdoLogs.length} catatan pembaruan odometer.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead className="text-right">Odometer</TableHead>
+                  <TableHead>Catatan</TableHead>
+                  <TableHead>Evidence</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {myOdoLogs.map((o) => (
+                  <TableRow key={o.id}>
+                    <TableCell className="whitespace-nowrap">{formatDate(o.date)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatNumber(o.km)} km</TableCell>
+                    <TableCell className="text-muted-foreground">{o.notes || "-"}</TableCell>
+                    <TableCell><EvidenceBadges ids={o.evidenceIds} title={`Foto odometer ${v.plate}`} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -267,9 +344,22 @@ function VehicleDetailContent() {
           <CardContent className="grid gap-3 text-sm">
             {myIncidents.length === 0 && <p className="text-muted-foreground">Belum ada insiden.</p>}
             {myIncidents.map((i) => (
-              <div key={i.id}>
-                <p className="font-medium">{i.type} <Badge>{i.status}</Badge></p>
-                <p className="text-muted-foreground">{formatDate(i.date)} · {i.description}</p>
+              <div key={i.id} className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-medium">{i.type} <Badge>{i.status}</Badge></p>
+                  <p className="text-muted-foreground">{formatDate(i.date)} · {i.description}</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <EvidenceBadges ids={i.evidenceIds} title={`Evidence insiden ${v.plate}`} />
+                  </div>
+                </div>
+                <IncidentDialog
+                  incident={i}
+                  trigger={
+                    <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Edit insiden">
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  }
+                />
               </div>
             ))}
           </CardContent>
@@ -281,9 +371,12 @@ function VehicleDetailContent() {
             {myDocs.map((d) => {
               const days = daysUntil(d.expiry);
               return (
-                <div key={d.id}>
-                  <p className="font-medium">{d.type} <LevelBadge level={expiryLevel(days, DOC_SOON_DAYS)}>{expiryText(days)}</LevelBadge></p>
-                  <p className="text-muted-foreground">Berlaku sampai {formatDate(d.expiry)}</p>
+                <div key={d.id} className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-medium">{d.type} <LevelBadge level={expiryLevel(days, DOC_SOON_DAYS)}>{expiryText(days)}</LevelBadge></p>
+                    <p className="text-muted-foreground">Berlaku sampai {formatDate(d.expiry)}</p>
+                  </div>
+                  <EvidenceBadges ids={d.evidenceIds} title={`Scan ${d.type} ${v.plate}`} />
                 </div>
               );
             })}

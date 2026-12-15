@@ -1,6 +1,7 @@
-# Override untuk uji lokal tanpa tunnel: http://localhost:3000
-# Jalankan hanya service app: docker compose -f docker-compose.yml -f docker-compose.local.yml up --build app
+# Override untuk uji lokal tanpa tunnel: http://192.168.10.109:3005
+# Jalankan: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d db app
+# Catatan: port di dalam container selalu 3000, jadi petakan ke 3000 (bukan 3005).
 services:
   app:
     ports:
-      - "3000:3000"
+      - "192.168.10.109:3005:3000"

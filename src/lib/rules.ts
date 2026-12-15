@@ -1,7 +1,7 @@
 import type { Category, Project } from "./types";
 
 /**
- * Aturan servis bawaan, diambil dari file Excel perusahaan.
+ * Aturan servis bawaan per proyek dan kategori kendaraan. Bisa diubah per unit di form kendaraan.
  * - P2B: mengikuti rumus sheet Master_Data_Service (motor 1.300 km untuk Jayapura/Merauke, 1.500 km kota lain,
  *   segera di 2.000 km; mobil jadwal 7.500 km, segera 8.000 km; waktu motor 2 bulan jadwal, 4 bulan segera,
  *   mobil 3 bulan jadwal).

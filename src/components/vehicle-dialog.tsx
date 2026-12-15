@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { EvidenceUploadField, useEvidenceDraft } from "@/components/evidence-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -41,6 +42,8 @@ export function VehicleDialog({ trigger, vehicle }: { trigger: ReactNode; vehicl
   const { addVehicle, updateVehicle } = useFleet();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<Form>(() => fromVehicle(vehicle));
+  const [saving, setSaving] = useState(false);
+  const draft = useEvidenceDraft(vehicle?.evidenceIds);
   const isEdit = !!vehicle;
 
   const updateField = (k: keyof Form, value: string) =>
@@ -59,30 +62,39 @@ export function VehicleDialog({ trigger, vehicle }: { trigger: ReactNode; vehicl
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => updateField(k, e.target.value);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const plate = f.plate.trim().toUpperCase();
-    const payload = {
-      ...(vehicle ?? {}),
-      plate, model: f.model.trim(), year: Number(f.year), city: f.city,
-      project: f.project, category: f.category, status: f.status, odometer: Number(f.odometer), pic: f.pic.trim(),
-      lastServiceDate: f.lastServiceDate, lastServiceKm: Number(f.lastServiceKm),
-      intervalKm: Number(f.intervalKm), limitKm: Number(f.limitKm),
-      intervalMonths: Number(f.intervalMonths), limitMonths: Number(f.limitMonths), taxDate: f.taxDate,
-      vin: f.vin.trim() || undefined, engineNo: f.engineNo.trim() || undefined, color: f.color.trim() || undefined,
-    };
-    if (vehicle) {
-      updateVehicle(vehicle.id, payload);
-      toast.success(`Data ${plate} berhasil diperbarui.`);
-    } else {
-      addVehicle(payload);
-      toast.success(`Kendaraan ${plate} berhasil ditambahkan.`);
+    if (saving) return;
+    setSaving(true);
+    try {
+      let evidenceIds: string[] | undefined;
+      try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return; }
+      const plate = f.plate.trim().toUpperCase();
+      const payload = {
+        ...(vehicle ?? {}),
+        plate, model: f.model.trim(), year: Number(f.year), city: f.city,
+        project: f.project, category: f.category, status: f.status, odometer: Number(f.odometer), pic: f.pic.trim(),
+        lastServiceDate: f.lastServiceDate, lastServiceKm: Number(f.lastServiceKm),
+        intervalKm: Number(f.intervalKm), limitKm: Number(f.limitKm),
+        intervalMonths: Number(f.intervalMonths), limitMonths: Number(f.limitMonths), taxDate: f.taxDate,
+        vin: f.vin.trim() || undefined, engineNo: f.engineNo.trim() || undefined, color: f.color.trim() || undefined,
+        evidenceIds,
+      };
+      if (vehicle) {
+        if (!(await updateVehicle(vehicle.id, payload))) return;
+        toast.success(`Data ${plate} berhasil diperbarui.`);
+      } else {
+        if (!(await addVehicle(payload))) return;
+        toast.success(`Kendaraan ${plate} berhasil ditambahkan.`);
+      }
+      setOpen(false);
+    } finally {
+      setSaving(false);
     }
-    setOpen(false);
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setF(fromVehicle(vehicle)); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setF(fromVehicle(vehicle)); draft.reset(vehicle?.evidenceIds); } }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
@@ -130,9 +142,10 @@ export function VehicleDialog({ trigger, vehicle }: { trigger: ReactNode; vehicl
           <Field label="Segera servis (bulan, 0 = off)"><Input required type="number" min={0} value={f.limitMonths} onChange={set("limitMonths")} /></Field>
           <Field label="No. rangka (opsional)"><Input value={f.vin} onChange={set("vin")} /></Field>
           <Field label="No. mesin (opsional)"><Input value={f.engineNo} onChange={set("engineNo")} /></Field>
+          <EvidenceUploadField draft={draft} label="Foto fisik kendaraan (opsional)" className="col-span-2" />
           <DialogFooter className="col-span-2 mt-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
-            <Button type="submit">{isEdit ? "Simpan perubahan" : "Simpan kendaraan"}</Button>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={saving}>Batal</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : isEdit ? "Simpan perubahan" : "Simpan kendaraan"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
