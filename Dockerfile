@@ -5,8 +5,7 @@ FROM node:20-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json package-lock.json ./
-# `npm ci` butuh package-lock.json yang sinkron. Jika belum (mis. setelah menambah dependensi), pakai `npm install`.
-RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 
 # ---- 2. build ----
 FROM node:20-alpine AS builder

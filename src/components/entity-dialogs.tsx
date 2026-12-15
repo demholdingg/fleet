@@ -35,7 +35,7 @@ export function ContractDialog({ trigger, contract }: { trigger: ReactNode; cont
       submitLabel={isEdit ? "Simpan perubahan" : "Simpan kontrak"}
       onOpen={reset}
       description="Satu kendaraan boleh punya beberapa kontrak berurutan. Kontrak dengan tanggal berakhir terakhir dianggap yang terbaru."
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!f.vehicleId) {
           toast.error("Pilih kendaraan terlebih dahulu.");
           return false;
