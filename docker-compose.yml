@@ -43,8 +43,10 @@ services:
       DEFAULT_ROLE: ${DEFAULT_ROLE:-admin}                # admin atau viewer untuk pengguna baru
     volumes:
       - evidence:/data/evidence
+    ports:
+      - "0.0.0.0:3005:3000"
     expose:
-      - "3000"          # hanya terlihat oleh container lain di jaringan "fleet", tidak dibuka ke luar
+      - "3000"          # port container yang digunakan cloudflared melalui jaringan "fleet"
     networks:
       - fleet
     depends_on:
