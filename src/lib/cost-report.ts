@@ -77,10 +77,19 @@ export function buildCostReport(
       id: e.id, source: "Biaya", vehicleId: e.vehicleId, date: e.date, category: normalizeExpenseCategory(e.category),
       amount: e.amount, km: e.km, notes: e.notes, evidenceIds: e.evidenceIds,
     })),
-    ...services.filter((s) => s.cost > 0).map<CostTxn>((s) => ({
-      id: s.id, source: "Servis", vehicleId: s.vehicleId, date: s.date, category: serviceExpenseCategory(s.kind),
-      amount: s.cost, km: s.km, notes: s.notes, evidenceIds: s.evidenceIds,
-    })),
+    ...services.filter((s) => s.cost > 0).map<CostTxn>((s) => {
+      const mergedEvidence = [...new Set([
+        ...(s.odometerEvidenceIds ?? []),
+        ...(s.plateEvidenceIds ?? []),
+        ...(s.beforeEvidenceIds ?? []),
+        ...(s.afterEvidenceIds ?? []),
+        ...(s.evidenceIds ?? []),
+      ])];
+      return {
+        id: s.id, source: "Servis", vehicleId: s.vehicleId, date: s.date, category: serviceExpenseCategory(s.kind),
+        amount: s.cost, km: s.km, notes: s.notes, evidenceIds: mergedEvidence,
+      };
+    }),
   ];
 
   const txns = all

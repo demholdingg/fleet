@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -34,7 +35,23 @@ export function ServiceDialog({
   const [cost, setCost] = useState(record?.cost ? String(record.cost) : "");
   const [notes, setNotes] = useState(record?.notes ?? "");
   const [saving, setSaving] = useState(false);
-  const draft = useEvidenceDraft(record?.evidenceIds);
+
+  const odoDraft = useEvidenceDraft(record?.odometerEvidenceIds);
+  const plateDraft = useEvidenceDraft(record?.plateEvidenceIds);
+  const beforeDraft = useEvidenceDraft(record?.beforeEvidenceIds);
+  const afterDraft = useEvidenceDraft(record?.afterEvidenceIds);
+  const noteDraft = useEvidenceDraft(record?.evidenceIds);
+
+  const missingEvidence = useMemo(() => {
+    const miss: string[] = [];
+    if (!odoDraft.hasImages) miss.push("Odometer");
+    if (!plateDraft.hasImages) miss.push("Plat Nomor");
+    if (!beforeDraft.hasImages) miss.push("Pekerjaan Before");
+    if (!afterDraft.hasImages) miss.push("Pekerjaan After");
+    return miss;
+  }, [odoDraft.hasImages, plateDraft.hasImages, beforeDraft.hasImages, afterDraft.hasImages]);
+
+  const anyBusy = odoDraft.busy || plateDraft.busy || beforeDraft.busy || afterDraft.busy || noteDraft.busy;
 
   const workshopSuggestions = useMemo(() => {
     const names = services
@@ -46,7 +63,11 @@ export function ServiceDialog({
   function onOpen(o: boolean) {
     setOpen(o);
     if (o) {
-      draft.reset(record?.evidenceIds);
+      odoDraft.reset(record?.odometerEvidenceIds);
+      plateDraft.reset(record?.plateEvidenceIds);
+      beforeDraft.reset(record?.beforeEvidenceIds);
+      afterDraft.reset(record?.afterEvidenceIds);
+      noteDraft.reset(record?.evidenceIds);
       if (record) {
         setVid(record.vehicleId);
         setDate(record.date);
@@ -70,15 +91,35 @@ export function ServiceDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || anyBusy) return;
     if (!vid) {
       toast.error("Pilih kendaraan terlebih dahulu.");
       return;
     }
+    if (missingEvidence.length > 0) {
+      toast.error(`Foto evidence wajib dilengkapi: ${missingEvidence.join(", ")}.`);
+      return;
+    }
     setSaving(true);
     try {
+      let odometerEvidenceIds: string[] | undefined;
+      let plateEvidenceIds: string[] | undefined;
+      let beforeEvidenceIds: string[] | undefined;
+      let afterEvidenceIds: string[] | undefined;
       let evidenceIds: string[] | undefined;
-      try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return; }
+      try {
+        [odometerEvidenceIds, plateEvidenceIds, beforeEvidenceIds, afterEvidenceIds, evidenceIds] = await Promise.all([
+          odoDraft.commit(),
+          plateDraft.commit(),
+          beforeDraft.commit(),
+          afterDraft.commit(),
+          noteDraft.commit(),
+        ]);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Foto gagal diunggah.");
+        return;
+      }
+
       const plate = vehicles.find((v) => v.id === vid)?.plate ?? "";
       const payload = {
         vehicleId: vid,
@@ -89,6 +130,10 @@ export function ServiceDialog({
         workshopType,
         cost: Number(cost || 0),
         notes: notes.trim(),
+        odometerEvidenceIds,
+        plateEvidenceIds,
+        beforeEvidenceIds,
+        afterEvidenceIds,
         evidenceIds,
       };
       if (record) {
@@ -107,11 +152,11 @@ export function ServiceDialog({
   return (
     <Dialog open={open} onOpenChange={onOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit riwayat servis" : "Catat servis"}</DialogTitle>
           <DialogDescription>
-            Setelah disimpan, jadwal servis berikutnya dihitung ulang dari data ini.
+            Setelah disimpan, jadwal servis berikutnya dihitung ulang dari data ini. Semua 4 foto evidence wajib diisi.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid grid-cols-2 gap-3">
@@ -149,10 +194,61 @@ export function ServiceDialog({
           </Field>
           <Field label="Biaya (Rp)" className="col-span-2"><Input type="number" min={0} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
           <Field label="Catatan" className="col-span-2"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ganti oli, filter, rem…" /></Field>
-          <EvidenceUploadField draft={draft} label="Foto nota bengkel / pengerjaan (opsional)" className="col-span-2" />
+
+          <div className="col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <EvidenceUploadField
+              draft={odoDraft}
+              required
+              invalid={!odoDraft.hasImages}
+              maxFiles={2}
+              label="Foto Odometer"
+              hint="Wajib min. 1 foto"
+            />
+            <EvidenceUploadField
+              draft={plateDraft}
+              required
+              invalid={!plateDraft.hasImages}
+              maxFiles={2}
+              label="Foto Plat Nomor"
+              hint="Wajib min. 1 foto"
+            />
+            <EvidenceUploadField
+              draft={beforeDraft}
+              required
+              invalid={!beforeDraft.hasImages}
+              maxFiles={3}
+              label="Foto Pekerjaan Before"
+              hint="Wajib min. 1 foto sebelum servis"
+            />
+            <EvidenceUploadField
+              draft={afterDraft}
+              required
+              invalid={!afterDraft.hasImages}
+              maxFiles={3}
+              label="Foto Pekerjaan After"
+              hint="Wajib min. 1 foto sesudah servis"
+            />
+          </div>
+
+          <EvidenceUploadField
+            draft={noteDraft}
+            maxFiles={3}
+            label="Foto nota bengkel / dokumen tambahan (opsional)"
+            className="col-span-2"
+          />
+
+          {missingEvidence.length > 0 && (
+            <div role="alert" className="col-span-2 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Data belum bisa disimpan. Lengkapi foto evidence: <strong>{missingEvidence.join(", ")}</strong>.</span>
+            </div>
+          )}
+
           <DialogFooter className="col-span-2 mt-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={saving}>Batal</Button>
-            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : isEdit ? "Simpan perubahan" : "Simpan servis"}</Button>
+            <Button type="submit" disabled={saving || anyBusy || missingEvidence.length > 0}>
+              {saving ? "Menyimpan..." : isEdit ? "Simpan perubahan" : "Simpan servis"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

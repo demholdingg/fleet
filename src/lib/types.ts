@@ -64,6 +64,10 @@ export interface ServiceRecord {
   workshopType?: WorkshopType;
   cost: number;
   notes: string;
+  odometerEvidenceIds?: string[];
+  plateEvidenceIds?: string[];
+  beforeEvidenceIds?: string[];
+  afterEvidenceIds?: string[];
   evidenceIds?: string[];
 }
 
@@ -78,7 +82,7 @@ export interface Contract {
   kmLimit: number;           // 0 = tidak dibatasi / belum dicatat
 }
 
-export const DOC_TYPES = ["STNK 5 Tahunan", "KIR", "Asuransi", "SIM Driver", "Lainnya"] as const;
+export const DOC_TYPES = ["STNK Tahunan", "STNK 5 Tahunan", "KIR", "Asuransi", "SIM Driver", "Lainnya"] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
 export interface VehicleDocument {

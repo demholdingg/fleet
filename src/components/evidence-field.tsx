@@ -9,6 +9,7 @@ import {
   deleteEvidences, getEvidences, prepareEvidenceImage, putEvidences, type StoredEvidence,
 } from "@/lib/evidence-db";
 import { cn } from "@/lib/utils";
+import type { ServiceRecord } from "@/lib/types";
 
 export interface PendingEvidence {
   stored: StoredEvidence;
@@ -139,10 +140,14 @@ export function useEvidenceDraft(initialIds?: string[]) {
     return allIds.length > 0 ? allIds : undefined;
   }, [existingIds, removedIds]);
 
+  const totalCount = existingIds.length + pending.length;
+
   return {
     existingIds,
     pending,
     busy,
+    count: totalCount,
+    hasImages: totalCount > 0,
     reset,
     addFiles,
     removeExisting,
@@ -158,23 +163,39 @@ export function EvidenceUploadField({
   label = "Evidence foto (opsional)",
   hint = "Otomatis dikompres di browser (maks. 5 foto).",
   maxFiles = 5,
+  required,
+  invalid,
   className,
 }: {
   draft: EvidenceDraft;
   label?: string;
   hint?: string;
   maxFiles?: number;
+  required?: boolean;
+  invalid?: boolean;
   className?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { items: loaded } = useLoadedEvidences(draft.existingIds);
-  const totalCount = draft.existingIds.length + draft.pending.length;
+  const totalCount = draft.count;
 
   return (
-    <div className={cn("grid gap-2", className)}>
+    <div
+      className={cn(
+        "grid gap-2",
+        (required || invalid) && "rounded-md border p-2.5",
+        invalid ? "border-destructive bg-destructive/5" : required ? "border-border bg-muted/20" : undefined,
+        className,
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium leading-none">{label}</span>
-        <span className="text-xs text-muted-foreground">{totalCount}/{maxFiles}</span>
+        <span className="text-sm font-medium leading-none">
+          {label}
+          {required && <span className="ml-0.5 text-destructive" aria-hidden="true">*</span>}
+        </span>
+        <span className={cn("text-xs", invalid ? "font-medium text-destructive" : "text-muted-foreground")}>
+          {totalCount}/{maxFiles}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -242,12 +263,14 @@ export function EvidenceUploadField({
 
 export function EvidenceLightbox({
   ids,
+  labels,
   open,
   onOpenChange,
   initialIndex = 0,
   title = "Evidence foto",
 }: {
   ids: string[];
+  labels?: Record<string, string>;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   initialIndex?: number;
@@ -261,6 +284,7 @@ export function EvidenceLightbox({
   }, [open, initialIndex]);
 
   const current = items[Math.min(index, Math.max(0, items.length - 1))];
+  const currentLabel = current && labels?.[current.item.id];
 
   function downloadCurrent() {
     if (!current) return;
@@ -277,7 +301,7 @@ export function EvidenceLightbox({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {current
-              ? `${current.item.name} · ${formatBytes(current.item.size)}${current.item.width ? ` · ${current.item.width}×${current.item.height}` : ""} (${index + 1}/${items.length})`
+              ? `${currentLabel ? `[${currentLabel}] ` : ""}${current.item.name} · ${formatBytes(current.item.size)}${current.item.width ? ` · ${current.item.width}×${current.item.height}` : ""} (${index + 1}/${items.length})`
               : "Memuat gambar…"}
           </DialogDescription>
         </DialogHeader>
@@ -356,6 +380,73 @@ export function EvidenceBadges({ ids, title = "Evidence foto" }: { ids?: string[
         {count} foto
       </Button>
       <EvidenceLightbox ids={ids!} open={open} onOpenChange={setOpen} title={title} />
+    </>
+  );
+}
+
+export interface EvidenceGroup {
+  label: string;
+  ids?: string[];
+}
+
+export const serviceEvidenceGroups = (
+  s: Pick<ServiceRecord, "odometerEvidenceIds" | "plateEvidenceIds" | "beforeEvidenceIds" | "afterEvidenceIds" | "evidenceIds">,
+): EvidenceGroup[] => [
+  { label: "Odometer", ids: s.odometerEvidenceIds },
+  { label: "Plat Nomor", ids: s.plateEvidenceIds },
+  { label: "Before", ids: s.beforeEvidenceIds },
+  { label: "After", ids: s.afterEvidenceIds },
+  { label: "Nota", ids: s.evidenceIds },
+];
+
+/** Tombol ringkas untuk evidence terstruktur (mis. Odometer, Plat Nomor, Before, After). */
+export function GroupedEvidenceBadges({ groups, title = "Evidence foto" }: { groups: EvidenceGroup[]; title?: string }) {
+  const [open, setOpen] = useState(false);
+  const [initialIndex, setInitialIndex] = useState(0);
+
+  const { ids, labels, filledGroups } = useMemo(() => {
+    const outIds: string[] = [];
+    const map: Record<string, string> = {};
+    const nonEmpty: { label: string; startIdx: number; count: number }[] = [];
+    for (const g of groups) {
+      const list = (g.ids ?? []).filter(Boolean);
+      if (list.length === 0) continue;
+      nonEmpty.push({ label: g.label, startIdx: outIds.length, count: list.length });
+      for (const id of list) {
+        if (!map[id]) {
+          map[id] = g.label;
+          outIds.push(id);
+        }
+      }
+    }
+    return { ids: outIds, labels: map, filledGroups: nonEmpty };
+  }, [groups]);
+
+  if (ids.length === 0) return <span className="text-muted-foreground">-</span>;
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-1">
+        {filledGroups.map((g) => (
+          <Button
+            key={g.label}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 gap-1 px-1.5 text-[11px]"
+            onClick={(e) => {
+              e.stopPropagation();
+              setInitialIndex(g.startIdx);
+              setOpen(true);
+            }}
+          >
+            <ImageIcon className="h-3 w-3" />
+            {g.label}
+            {g.count > 1 && <span>({g.count})</span>}
+          </Button>
+        ))}
+      </div>
+      <EvidenceLightbox ids={ids} labels={labels} open={open} onOpenChange={setOpen} initialIndex={initialIndex} title={title} />
     </>
   );
 }

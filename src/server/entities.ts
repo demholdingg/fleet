@@ -59,7 +59,12 @@ const SELECTS: Record<EntityName, { sql: string; alias: string; order: string; m
   },
   services: {
     sql: `SELECT s.id, s.vehicle_id AS "vehicleId", s.date, s.km, s.kind, s.workshop, s.workshop_type AS "workshopType",
-            s.cost, s.notes, s.evidence_ids AS "evidenceIds" FROM services s WHERE s.deleted_at IS NULL`,
+            s.cost, s.notes,
+            s.odometer_evidence_ids AS "odometerEvidenceIds",
+            s.plate_evidence_ids AS "plateEvidenceIds",
+            s.before_evidence_ids AS "beforeEvidenceIds",
+            s.after_evidence_ids AS "afterEvidenceIds",
+            s.evidence_ids AS "evidenceIds" FROM services s WHERE s.deleted_at IS NULL`,
     alias: "s", order: "s.date DESC, s.created_at DESC",
     map: (r) => ({ ...r, workshopType: r.workshopType ?? undefined }),
   },
@@ -208,7 +213,21 @@ async function parseVehicle(c: PoolClient, b: Body): Promise<Cols> {
   };
 }
 
-async function parseService(_c: PoolClient, b: Body): Promise<Cols> {
+async function parseService(_c: PoolClient, b: Body, requireEvidence: boolean): Promise<Cols> {
+  const odometerEvidenceIds = evidenceIds(b, "odometerEvidenceIds");
+  const plateEvidenceIds = evidenceIds(b, "plateEvidenceIds");
+  const beforeEvidenceIds = evidenceIds(b, "beforeEvidenceIds");
+  const afterEvidenceIds = evidenceIds(b, "afterEvidenceIds");
+  if (requireEvidence) {
+    const missing: string[] = [];
+    if (odometerEvidenceIds.length === 0) missing.push("Odometer");
+    if (plateEvidenceIds.length === 0) missing.push("Plat Nomor");
+    if (beforeEvidenceIds.length === 0) missing.push("Pekerjaan Before");
+    if (afterEvidenceIds.length === 0) missing.push("Pekerjaan After");
+    if (missing.length > 0) {
+      throw new HttpError(400, `Foto evidence wajib dilengkapi sebelum menyimpan: ${missing.join(", ")}.`);
+    }
+  }
   return {
     vehicle_id: uuid(b, "vehicleId", "Kendaraan"),
     date: dateStr(b, "date", { req: true, label: "Tanggal servis" }),
@@ -218,6 +237,10 @@ async function parseService(_c: PoolClient, b: Body): Promise<Cols> {
     workshop_type: b.workshopType ? pick(b, "workshopType", WORKSHOP_TYPES, { label: "Jenis bengkel" }) : null,
     cost: money(b, "cost", "Biaya") ?? 0,
     notes: text(b, "notes", { max: 1000, label: "Catatan" }),
+    odometer_evidence_ids: odometerEvidenceIds,
+    plate_evidence_ids: plateEvidenceIds,
+    before_evidence_ids: beforeEvidenceIds,
+    after_evidence_ids: afterEvidenceIds,
     evidence_ids: evidenceIds(b),
   };
 }
@@ -275,11 +298,16 @@ async function parseExpense(_c: PoolClient, b: Body): Promise<Cols> {
   };
 }
 
-async function parse(c: PoolClient, entity: EntityName, body: unknown, opts: { withStatus?: boolean } = {}): Promise<Cols> {
+async function parse(
+  c: PoolClient,
+  entity: EntityName,
+  body: unknown,
+  opts: { withStatus?: boolean; isImport?: boolean } = {},
+): Promise<Cols> {
   const b = asBody(body);
   switch (entity) {
     case "vehicles": return parseVehicle(c, b);
-    case "services": return parseService(c, b);
+    case "services": return parseService(c, b, !opts.isImport);
     case "contracts": return parseContract(c, b);
     case "documents": return parseDocument(c, b);
     case "incidents": return parseIncident(c, b, !!opts.withStatus);
@@ -327,7 +355,12 @@ async function describe(c: PoolClient, entity: EntityName, verb: "create" | "upd
   }
 }
 
-export async function createRow(c: PoolClient, entity: EntityName, body: unknown, opts: { withStatus?: boolean } = {}) {
+export async function createRow(
+  c: PoolClient,
+  entity: EntityName,
+  body: unknown,
+  opts: { withStatus?: boolean; isImport?: boolean } = {},
+) {
   const cols = await parse(c, entity, body, opts);
   const q = insertSql(entity, cols);
   const id = (await c.query(q.text, q.values)).rows[0].id as string;
@@ -393,9 +426,11 @@ export async function addOdometer(c: PoolClient, user: AppUser, vehicleId: strin
   const cur = await c.query("SELECT plate, odometer FROM vehicles WHERE id = $1 AND deleted_at IS NULL", [vehicleId]);
   const v = cur.rows[0];
   if (!v) throw new HttpError(404, "Kendaraan tidak ditemukan.");
+  const ev = evidenceIds(b);
+  if (ev.length === 0) throw new HttpError(400, "Foto evidence odometer wajib diunggah sebelum menyimpan.");
   const ins = await c.query(
     "INSERT INTO odometer_logs (vehicle_id, date, km, notes, evidence_ids) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-    [vehicleId, date, km, text(b, "notes", { max: 500, label: "Catatan" }), evidenceIds(b)],
+    [vehicleId, date, km, text(b, "notes", { max: 500, label: "Catatan" }), ev],
   );
   await c.query("UPDATE vehicles SET odometer = $2, updated_at = now() WHERE id = $1", [vehicleId, km]);
   const audit = await writeAudit(c, user, "Update odometer", `${v.plate}: ${v.odometer} → ${km} km`, "vehicles", vehicleId);
@@ -425,7 +460,7 @@ export async function importAll(c: PoolClient, user: AppUser, data: unknown): Pr
     for (const item of list) {
       n++;
       try {
-        await createRow(c, entity, item, { withStatus: true });
+        await createRow(c, entity, item, { withStatus: true, isImport: true });
       } catch (e) {
         throw new HttpError(400, `${LABEL[entity]} baris ${n}: ${friendlyMessage(e) ?? (e instanceof Error ? e.message : "tidak valid")}`);
       }

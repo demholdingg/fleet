@@ -71,7 +71,7 @@ function DocumentsContent() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Dokumen</h1>
-          <p className="text-sm text-muted-foreground">STNK 5 tahunan, KIR, asuransi, dan SIM driver beserta masa berlakunya.</p>
+          <p className="text-sm text-muted-foreground">STNK tahunan, STNK 5 tahunan, KIR, asuransi, dan SIM driver beserta masa berlakunya.</p>
         </div>
         <DocumentDialog trigger={<Button><Plus className="h-4 w-4" />Tambah dokumen</Button>} />
       </header>

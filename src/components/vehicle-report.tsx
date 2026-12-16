@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, ExternalLink, FileSpreadsheet, HelpCircle, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { CategorySummaryTable } from "@/components/cost-widgets";
-import { EvidenceBadges, EvidenceGallery } from "@/components/evidence-field";
+import { EvidenceBadges, EvidenceGallery, GroupedEvidenceBadges, serviceEvidenceGroups } from "@/components/evidence-field";
 import { VehicleSelect } from "@/components/form-dialog";
 import { LevelBadge, ServiceBadge, StatusBadge, taxLabel } from "@/components/status-badges";
 import { TablePagination } from "@/components/table-pagination";
@@ -395,7 +395,7 @@ export function VehicleReportView({
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{s.km > 0 ? formatNumber(s.km) : "-"}</TableCell>
                         <TableCell className="text-right tabular-nums">{s.cost ? formatRupiah(s.cost) : "-"}</TableCell>
-                        <TableCell><EvidenceBadges ids={s.evidenceIds} title={`Evidence servis ${selectedVehicle.plate}`} /></TableCell>
+                        <TableCell><GroupedEvidenceBadges groups={serviceEvidenceGroups(s)} title={`Evidence servis ${selectedVehicle.plate}`} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

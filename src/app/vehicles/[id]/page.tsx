@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { CategorySummaryTable } from "@/components/cost-widgets";
 import { DeleteButton } from "@/components/delete-button";
 import { ExpenseDialog, IncidentDialog } from "@/components/entity-dialogs";
-import { EvidenceBadges, EvidenceGallery } from "@/components/evidence-field";
+import { EvidenceBadges, EvidenceGallery, GroupedEvidenceBadges, serviceEvidenceGroups } from "@/components/evidence-field";
 import { OdometerDialog } from "@/components/odometer-dialog";
 import { ServiceDialog } from "@/components/service-dialog";
 import { LevelBadge, ServiceBadge, StatusBadge, taxLabel } from "@/components/status-badges";
@@ -202,7 +202,7 @@ function VehicleDetailContent() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{s.cost ? formatRupiah(s.cost) : "-"}</TableCell>
                   <TableCell className="min-w-64 whitespace-normal text-muted-foreground">{s.notes || "-"}</TableCell>
-                  <TableCell><EvidenceBadges ids={s.evidenceIds} title={`Evidence servis ${v.plate}`} /></TableCell>
+                  <TableCell><GroupedEvidenceBadges groups={serviceEvidenceGroups(s)} title={`Evidence servis ${v.plate}`} /></TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <ServiceDialog

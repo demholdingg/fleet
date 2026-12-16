@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Gauge } from "lucide-react";
+import { AlertCircle, Gauge } from "lucide-react";
 import { toast } from "sonner";
 import { EvidenceUploadField, useEvidenceDraft } from "@/components/evidence-field";
 import { Button } from "@/components/ui/button";
@@ -43,11 +43,20 @@ export function OdometerDialog({ vehicle }: { vehicle: Vehicle }) {
           className="grid gap-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (saving) return;
+            if (saving || draft.busy) return;
+            if (!draft.hasImages) {
+              toast.error("Foto speedometer / odometer wajib diunggah sebelum menyimpan.");
+              return;
+            }
             setSaving(true);
             try {
               let evidenceIds: string[] | undefined;
-      try { evidenceIds = await draft.commit(); } catch (err) { toast.error(err instanceof Error ? err.message : "Foto gagal diunggah."); return; }
+              try {
+                evidenceIds = await draft.commit();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Foto gagal diunggah.");
+                return;
+              }
               if (!(await updateOdometer(vehicle.id, Number(km), { evidenceIds, notes: notes.trim() || undefined }))) return;
               toast.success(`Odometer ${vehicle.plate} diperbarui ke ${Number(km).toLocaleString("id-ID")} km.`);
               setOpen(false);
@@ -62,10 +71,25 @@ export function OdometerDialog({ vehicle }: { vehicle: Vehicle }) {
           <Field label="Catatan (opsional)">
             <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Pengecekan rutin mingguan" />
           </Field>
-          <EvidenceUploadField draft={draft} label="Foto speedometer / odometer (opsional)" maxFiles={3} />
+          <EvidenceUploadField
+            draft={draft}
+            required
+            invalid={!draft.hasImages}
+            label="Foto speedometer / odometer"
+            hint="Wajib min. 1 foto"
+            maxFiles={3}
+          />
+          {!draft.hasImages && (
+            <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Data belum bisa disimpan sebelum foto odometer diunggah.</span>
+            </div>
+          )}
           <DialogFooter className="mt-1">
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={saving}>Batal</Button>
-            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Simpan odometer"}</Button>
+            <Button type="submit" disabled={saving || draft.busy || !draft.hasImages}>
+              {saving ? "Menyimpan..." : "Simpan odometer"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

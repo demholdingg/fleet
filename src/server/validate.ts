@@ -77,8 +77,8 @@ export function uuid(b: Body, k: string, label: string): string {
   return raw.toLowerCase();
 }
 
-export function evidenceIds(b: Body): string[] {
-  const raw = b.evidenceIds;
+export function evidenceIds(b: Body, key = "evidenceIds"): string[] {
+  const raw = b[key];
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw) || raw.length > 20) throw bad("Daftar foto bukti tidak valid.");
   for (const id of raw) if (typeof id !== "string" || !/^ev_[a-z0-9_]{1,60}$/.test(id)) throw bad("Nomor foto bukti tidak valid.");

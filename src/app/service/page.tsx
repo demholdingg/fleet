@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteButton } from "@/components/delete-button";
-import { EvidenceBadges } from "@/components/evidence-field";
+import { GroupedEvidenceBadges, serviceEvidenceGroups } from "@/components/evidence-field";
 import { FilterSelect } from "@/components/filter-select";
 import { ServiceDialog } from "@/components/service-dialog";
 import { ServiceBadge } from "@/components/status-badges";
@@ -210,7 +210,7 @@ export default function ServicePage() {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{formatRupiah(s.cost)}</TableCell>
                         <TableCell className="max-w-56 truncate text-muted-foreground">{s.notes}</TableCell>
-                        <TableCell><EvidenceBadges ids={s.evidenceIds} title={`Evidence servis ${v?.plate ?? ""}`} /></TableCell>
+                        <TableCell><GroupedEvidenceBadges groups={serviceEvidenceGroups(s)} title={`Evidence servis ${v?.plate ?? ""}`} /></TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-1">
                             <ServiceDialog
